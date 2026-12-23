@@ -29,7 +29,8 @@ export default function SignupPage() {
         body: JSON.stringify({ name, email, password }),
       });
       setSession(res.token, res.user);
-      router.push("/matches/demo");
+      const next = new URLSearchParams(window.location.search).get("next") ?? "/";
+      router.push(/^\/(?:[\w-]+\/)*[\w-]*$/.test(next) ? next : "/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to create account");
     } finally {
@@ -79,7 +80,10 @@ export default function SignupPage() {
             </div>
 
             <div>
-              <label htmlFor="signup-password" className="mb-1 block text-xs font-medium text-[var(--kb-text)]">
+              <label
+                htmlFor="signup-password"
+                className="mb-1 block text-xs font-medium text-[var(--kb-text)]"
+              >
                 Password (min 8 chars)
               </label>
               <div className="relative">
@@ -105,7 +109,10 @@ export default function SignupPage() {
             </div>
 
             {error && (
-              <p className="rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-3 py-2 text-xs text-[var(--kb-danger)]" role="alert">
+              <p
+                className="rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-3 py-2 text-xs text-[var(--kb-danger)]"
+                role="alert"
+              >
                 {error}
               </p>
             )}

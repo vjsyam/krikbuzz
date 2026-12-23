@@ -3,6 +3,7 @@
 import { WifiOff, RefreshCw, AlertTriangle, Play, Square, StepForward } from "lucide-react";
 import type { MatchDTO, PublicUserDTO } from "@krikbuzz/shared";
 import type { WsConnectionStatus } from "@/store/useMatchStore";
+import { simulationResult } from "@/lib/matches";
 import { PushToggle } from "./PushToggle";
 
 interface ScoreHeaderProps {
@@ -16,13 +17,7 @@ interface ScoreHeaderProps {
   onSimulate: (action: "start" | "stop" | "step") => void;
 }
 
-function StatusIndicator({
-  status,
-  attempt,
-}: {
-  status: WsConnectionStatus;
-  attempt: number;
-}) {
+function StatusIndicator({ status, attempt }: { status: WsConnectionStatus; attempt: number }) {
   if (status === "live") {
     return (
       <span
@@ -84,21 +79,29 @@ export function ScoreHeader({
         {/* Top context line */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--kb-border)]">
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-[var(--kb-muted)]">
-            <StatusIndicator status={wsStatus} attempt={reconnectingAttempt} />
+            {match?.status === "COMPLETED" ? (
+              <strong>FINAL</strong>
+            ) : wsStatus === "live" && !match?.simulationRunning ? (
+              <strong>{match?.nextSeq === 1 ? "Scheduled" : "Paused"}</strong>
+            ) : (
+              <StatusIndicator status={wsStatus} attempt={reconnectingAttempt} />
+            )}
             <span className="text-[var(--kb-border)]">|</span>
-            <span className="font-medium text-[var(--kb-text)]">
+            <h1 className="font-semibold text-[var(--kb-text)]">
               {match ? match.title : "Loading match..."}
-            </span>
+            </h1>
             <span className="hidden sm:inline text-[var(--kb-border)]">·</span>
             <span className="hidden sm:inline">{match?.venue ?? ""}</span>
             <span className="rounded bg-[var(--kb-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--kb-muted)]">
-              Simulated demo
+              SIMULATED · T{match?.oversLimit}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <PushToggle matchId={match?.id ?? "demo"} />
-            {user?.role === "ADMIN" && (
+          <div className="flex flex-wrap items-center gap-2">
+            {wsStatus !== "offline" && match && match.status !== "COMPLETED" && (
+              <PushToggle matchId={match.id} />
+            )}
+            {match && match.status !== "COMPLETED" && user?.role === "ADMIN" && (
               <div className="flex items-center gap-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] p-0.5">
                 <button
                   type="button"
@@ -120,7 +123,8 @@ export function ScoreHeader({
                 </button>
                 <button
                   type="button"
-                  disabled={simBusy}
+                  disabled={simBusy || match.id === "demo"}
+                  title={match.id === "demo" ? "The demo runs continuously" : undefined}
                   onClick={() => onSimulate("stop")}
                   className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-[var(--kb-danger)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
                 >
@@ -133,10 +137,7 @@ export function ScoreHeader({
         </div>
 
         {/* Dominant editorial score strip */}
-        <div
-          className="mt-3 flex flex-wrap items-center justify-between gap-6"
-          aria-live="polite"
-        >
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-6" aria-live="polite">
           <div className="flex flex-wrap items-baseline gap-4">
             <div>
               <p className="text-xs font-medium text-[var(--kb-muted)]">
@@ -155,9 +156,7 @@ export function ScoreHeader({
             {match?.target !== null && match?.target !== undefined && (
               <div className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-1.5">
                 <p className="text-[11px] text-[var(--kb-muted)]">Target</p>
-                <p className="text-base font-semibold tabular-nums text-[var(--kb-text)]">
-                  {match.target}
-                </p>
+                <p className="text-base font-semibold tabular-nums text-[var(--kb-text)]">{match.target}</p>
               </div>
             )}
           </div>
@@ -184,6 +183,11 @@ export function ScoreHeader({
             </div>
           </dl>
         </div>
+        {match && (
+          <p className="mt-3 text-sm font-medium" role="status">
+            {simulationResult(match)}
+          </p>
+        )}
       </div>
     </header>
   );

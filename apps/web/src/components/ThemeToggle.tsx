@@ -9,7 +9,10 @@ export function ThemeToggle() {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(THEME_KEY);
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(THEME_KEY);
+    } catch {}
     const isDark = saved === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
@@ -19,7 +22,9 @@ export function ThemeToggle() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    window.localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+    try {
+      window.localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+    } catch {}
   };
 
   return (

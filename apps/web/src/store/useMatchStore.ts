@@ -67,18 +67,14 @@ export const useMatchStore = create<MatchStoreState>((set) => ({
 
   upsertBall: (ball) =>
     set((state) => {
-      const existingIdx = state.balls.findIndex((b) => b.seq === ball.seq);
-      let nextBalls: BallDTO[];
-      if (existingIdx >= 0) {
-        nextBalls = [...state.balls];
-        nextBalls[existingIdx] = ball;
-      } else {
-        nextBalls = [...state.balls, ball].sort((a, b) => a.seq - b.seq);
-      }
-
+      if (ball.matchId !== state.match?.id || ball.seq <= state.lastSeq) return state;
+      const reset = state.balls.length > 0 && state.balls[0]?.cycle !== ball.cycle;
+      const nextBalls = reset ? [ball] : [...state.balls, ball];
       const nextMatch: MatchDTO | null = state.match
         ? {
             ...state.match,
+            cycle: ball.cycle,
+            cycleStart: reset ? ball.seq : state.match.cycleStart,
             status: "LIVE",
             currentInnings: ball.innings,
             currentOver: Math.floor(ball.legalBalls / 6) + 1,
@@ -93,9 +89,10 @@ export const useMatchStore = create<MatchStoreState>((set) => ({
         : state.match;
 
       return {
+        ...(reset ? { leaderboard: [], summaries: [] } : {}),
         balls: nextBalls,
         lastSeq: Math.max(state.lastSeq, ball.seq),
-        match: nextMatch,
+        match: state.match.nextSeq > ball.seq + 1 ? state.match : (ball.matchSnapshot ?? nextMatch),
       };
     }),
 
@@ -118,6 +115,7 @@ export const useMatchStore = create<MatchStoreState>((set) => ({
 
   upsertSummary: (summary) =>
     set((state) => {
+      if ("cycle" in summary && summary.cycle !== state.match?.cycle) return state;
       const idx = state.summaries.findIndex((s) => s.innings === summary.innings);
       if (idx >= 0) {
         const next = [...state.summaries];

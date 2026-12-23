@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, Send, AlertCircle } from "lucide-react";
 import type { ChatMessageDTO } from "@krikbuzz/shared";
+import { useMatchStore } from "@/store/useMatchStore";
 import { apiFetch, ApiError } from "@/lib/api";
 
 interface ChatPanelProps {
@@ -15,6 +16,8 @@ interface ChatPanelProps {
 const MAX_LENGTH = 300;
 
 export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanelProps) {
+  const viewer = useMatchStore((s) => s.user?.id);
+  const signedIn = useMatchStore((state) => Boolean(state.user));
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +41,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
     } else {
       setHasNewMessages(true);
     }
-  }, [messages.length]);
+  }, [messages.at(-1)?.id]);
 
   const jumpToBottom = () => {
     const el = scrollRef.current;
@@ -50,7 +53,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
 
   const handleSend = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token) {
+    if (!signedIn) {
       onRequireAuth();
       return;
     }
@@ -66,7 +69,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
           method: "POST",
           body: JSON.stringify({ text: trimmed }),
         },
-        token
+        token,
       );
       setText("");
       jumpToBottom();
@@ -104,9 +107,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
         aria-live="polite"
       >
         {messages.length === 0 ? (
-          <p className="py-12 text-center text-xs text-[var(--kb-muted)]">
-            No messages yet
-          </p>
+          <p className="py-12 text-center text-xs text-[var(--kb-muted)]">No messages yet</p>
         ) : (
           messages.map((msg) => (
             <div
@@ -116,6 +117,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--kb-accent)]">
                   {msg.userName}
+                  {viewer === msg.userId ? " · You" : ""}
                 </span>
                 <span className="text-[10px] text-[var(--kb-muted)] tabular-nums">
                   {new Date(msg.createdAt).toLocaleTimeString([], {
@@ -160,7 +162,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_LENGTH}
-            placeholder={token ? "Write a message" : "Sign in to chat"}
+            placeholder={signedIn ? "Write a message" : "Sign in to chat"}
             aria-label="Chat message"
             className="flex-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder:text-[var(--kb-muted)] focus:border-[var(--kb-accent)] focus:outline-none"
           />

@@ -1,26 +1,29 @@
 "use client";
 
+import { useState } from "react";
 import type { BallDTO } from "@krikbuzz/shared";
 
 function ballBadge(ball: BallDTO): { label: string; className: string } {
   if (ball.isWicket) {
     return {
       label: "W",
-      className: "bg-[var(--kb-danger)] text-white border-[var(--kb-danger)]",
+      className: "bg-red-800 text-white border-[var(--kb-danger)]",
     };
   }
   if (ball.extraType === "WIDE") {
     return {
       label: "WD",
-      className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40",
+      className: "bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/40",
     };
   }
   if (ball.extraType === "NO_BALL") {
     return {
       label: "NB",
-      className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40",
+      className: "bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/40",
     };
   }
+  if (ball.extraType === "BYE" || ball.extraType === "LEG_BYE")
+    return { label: ball.extraType === "BYE" ? "B" : "LB", className: "border-[var(--kb-border)]" };
   if (ball.runs === 6) {
     return {
       label: "6",
@@ -30,7 +33,7 @@ function ballBadge(ball: BallDTO): { label: string; className: string } {
   if (ball.runs === 4) {
     return {
       label: "4",
-      className: "bg-sky-600/15 text-sky-700 dark:text-sky-300 border-sky-500/40",
+      className: "bg-sky-600/15 text-sky-900 dark:text-sky-300 border-sky-500/40",
     };
   }
   if (ball.runs === 0 && ball.extras === 0) {
@@ -45,8 +48,11 @@ function ballBadge(ball: BallDTO): { label: string; className: string } {
   };
 }
 
-export function BallTimeline({ balls }: { balls: BallDTO[] }) {
-  const recent = [...balls].reverse();
+export function BallTimeline({ balls, ai }: { balls: BallDTO[]; ai?: boolean }) {
+  const [filter, setFilter] = useState("All");
+  const recent = balls
+    .filter((b) => filter === "All" || (filter === "Wickets" ? b.isWicket : b.runs === 4 || b.runs === 6))
+    .reverse();
 
   return (
     <section
@@ -55,11 +61,21 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
     >
       <div className="flex items-center justify-between border-b border-[var(--kb-border)] px-4 py-3">
         <h2 className="text-sm font-medium text-[var(--kb-text)]">Commentary</h2>
-        <span className="text-xs text-[var(--kb-muted)] tabular-nums">
-          {balls.length} deliveries
-        </span>
+        <span className="text-xs text-[var(--kb-muted)] tabular-nums">{balls.length} deliveries</span>
       </div>
 
+      <div className="flex flex-wrap gap-1 p-2">
+        {["All", "Boundaries", "Wickets"].map((f) => (
+          <button key={f} aria-pressed={f === filter} className="filter" onClick={() => setFilter(f)}>
+            {f}
+          </button>
+        ))}
+      </div>
+      {ai === false && (
+        <p className="px-4 pb-3 text-xs text-[var(--kb-muted)]">
+          Showing delivery data. AI commentary is off.
+        </p>
+      )}
       {recent.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[var(--kb-border)] bg-[var(--kb-bg)] px-4 py-2.5">
           {recent
@@ -82,13 +98,15 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
 
       {recent.length === 0 ? (
         <div className="px-4 py-12 text-center">
-          <p className="text-sm font-medium text-[var(--kb-text)]">No deliveries recorded yet</p>
-          <p className="mt-1 text-xs text-[var(--kb-muted)]">
-            Start the simulator from the admin controls to stream live deliveries.
-          </p>
+          <p className="text-sm font-medium text-[var(--kb-text)]">No matching deliveries yet</p>
+          <p className="mt-1 text-xs text-[var(--kb-muted)]">New deliveries appear here automatically.</p>
         </div>
       ) : (
-        <ul className="max-h-[460px] divide-y divide-[var(--kb-border)] overflow-y-auto">
+        <ul
+          tabIndex={0}
+          aria-label="Deliveries"
+          className="max-h-[460px] divide-y divide-[var(--kb-border)] overflow-y-auto"
+        >
           {recent.map((ball) => {
             const badge = ballBadge(ball);
             return (
@@ -111,6 +129,7 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-medium text-[var(--kb-text)]">
+                        {ball.freeHit && "Free hit · "}
                         {ball.bowler} to {ball.batter}
                         {ball.isWicket && (
                           <span className="ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium bg-[var(--kb-danger)]/15 text-[var(--kb-danger)]">
@@ -124,6 +143,7 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
                     </div>
 
                     <p className="mt-1 text-xs leading-relaxed text-[var(--kb-muted)]">
+                      {ai && !ball.commentary && <span>Delivery data · </span>}
                       {ball.commentary ??
                         `${ball.runs + ball.extras} run${ball.runs + ball.extras === 1 ? "" : "s"}${
                           ball.extraType !== "NONE"

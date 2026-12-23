@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Krikbuzz Live — Real-Time Cricket Match Centre",
   description:
     "Live ball-by-ball cricket match centre with AI commentary, over predictions, real-time leaderboard, moderated fan chat, and voice Q&A.",
+  icons: { apple: "/icon-180.png", icon: "/icon.svg" },
   manifest: "/manifest.webmanifest",
 };
 

@@ -1,8 +1,9 @@
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:4000";
+  process.env.NEXT_PUBLIC_API_URL === "/"
+    ? ""
+    : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:4000";
 
-export const WS_BASE_URL =
-  process.env.NEXT_PUBLIC_WS_URL?.replace(/\/$/, "") || "ws://localhost:4000/ws";
+export const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL?.replace(/\/$/, "") || "ws://localhost:4000/ws";
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -20,7 +21,7 @@ export class ApiError extends Error {
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
-  token?: string | null
+  token?: string | null,
 ): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && options.body) {
@@ -31,6 +32,7 @@ export async function apiFetch<T>(
   }
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
+    signal: AbortSignal.timeout(15000),
     ...options,
     headers,
     credentials: "include",

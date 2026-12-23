@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { BallDTO, WsServerEvent } from "@krikbuzz/shared";
+import type {
+  ChatMessageDTO,
+  LeaderboardEntryDTO,
+  InningsSummaryDTO,
+  BallDTO,
+  WsServerEvent,
+} from "@krikbuzz/shared";
 import { apiFetch, WS_BASE_URL } from "@/lib/api";
 import { useMatchStore } from "@/store/useMatchStore";
 
@@ -11,28 +17,60 @@ import { useMatchStore } from "@/store/useMatchStore";
  * - Strict sequence deduplication (ignores seq <= lastSeq)
  * - Automatic REST gap repair if seq > lastSeq + 1
  */
-export function useMatchSocket(matchId: string) {
+export function useMatchSocket(matchId: string, enabled: boolean) {
   const retryRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const repairingRef = useRef(false);
 
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
+    const refresh = async () => {
+      const res = await apiFetch<{ match: import("@krikbuzz/shared").MatchDTO; simulationRunning: boolean }>(
+        "/api/matches/" + encodeURIComponent(matchId),
+      );
+      const current = useMatchStore.getState();
+      if (!disposed && current.match?.id === matchId && res.match.nextSeq >= current.match.nextSeq) {
+        current.setMatch({ ...res.match, simulationRunning: res.simulationRunning });
+      }
+    };
 
+    const refreshPanels = async () => {
+      const cycle = useMatchStore.getState().match?.cycle;
+      const base = "/api/matches/" + encodeURIComponent(matchId);
+      const [board, chat, summary] = await Promise.all([
+        apiFetch<{ cycle: number; leaderboard: LeaderboardEntryDTO[] }>(base + "/leaderboard").catch(
+          () => null,
+        ),
+        apiFetch<{ messages: ChatMessageDTO[] }>(base + "/chat").catch(() => null),
+        apiFetch<{ summaries: InningsSummaryDTO[] }>(base + "/summary?cycle=" + cycle).catch(() => null),
+      ]);
+      const current = useMatchStore.getState();
+      if (disposed || current.match?.id !== matchId || cycle !== current.match.cycle) return;
+      if (board && board.cycle === cycle) current.setLeaderboard(board.leaderboard);
+      if (chat)
+        current.setChatMessages(
+          Array.from(new Map([...chat.messages, ...current.chatMessages].map((m) => [m.id, m])).values())
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .slice(-100),
+        );
+      summary?.summaries.forEach(current.upsertSummary);
+    };
     const repairGap = async (sinceSeq: number) => {
       if (repairingRef.current) return;
       repairingRef.current = true;
       try {
         const res = await apiFetch<{ balls: BallDTO[] }>(
-          `/api/matches/${encodeURIComponent(matchId)}/balls?since=${sinceSeq}`
+          `/api/matches/${encodeURIComponent(matchId)}/balls?since=${sinceSeq}`,
         );
+        if (disposed) return;
         const store = useMatchStore.getState();
         for (const ball of res.balls) {
           store.upsertBall(ball);
         }
       } catch {
-        // Reconnect loop handles persistent connectivity errors
+        if (!disposed) socketRef.current?.close();
       } finally {
         repairingRef.current = false;
       }
@@ -56,12 +94,14 @@ export function useMatchSocket(matchId: string) {
       socketRef.current = ws;
 
       ws.onopen = () => {
+        if (disposed || socketRef.current !== ws) return;
         retryRef.current = 0;
-        useMatchStore.getState().setWsStatus("live", 0);
+
         useMatchStore.getState().setLastError(null);
       };
 
       ws.onmessage = (event) => {
+        if (disposed || socketRef.current !== ws) return;
         let payload: WsServerEvent;
         try {
           payload = JSON.parse(String(event.data)) as WsServerEvent;
@@ -76,13 +116,22 @@ export function useMatchSocket(matchId: string) {
             if (payload.seq <= currentLast) {
               return; // Ignore duplicate outbox / replay delivery
             }
-            if (currentLast > 0 && payload.seq > currentLast + 1) {
+            if (payload.seq > currentLast + 1) {
               // Gap detected: repair from authoritative REST replay before advancing
-              void repairGap(currentLast);
+              void repairGap(currentLast).then(() => {
+                if (!disposed && useMatchStore.getState().lastSeq < payload.seq) ws.close();
+              });
+              return;
             }
             store.upsertBall(payload);
             break;
           }
+          case "replay_complete":
+            store.setWsStatus("live", 0);
+            void refresh()
+              .then(refreshPanels)
+              .catch(() => undefined);
+            break;
           case "commentary":
             store.updateCommentary(payload.seq, payload.commentary);
             break;
@@ -90,7 +139,8 @@ export function useMatchSocket(matchId: string) {
             store.addChatMessage(payload.message);
             break;
           case "leaderboard":
-            store.setLeaderboard(payload.entries);
+            if (!("cycle" in payload) || store.match?.cycle === payload.cycle)
+              store.setLeaderboard(payload.entries);
             break;
           case "summary":
             store.upsertSummary(payload.summary);
@@ -110,7 +160,7 @@ export function useMatchSocket(matchId: string) {
       };
 
       ws.onclose = () => {
-        if (disposed) return;
+        if (disposed || ws !== socketRef.current || !navigator.onLine) return;
         const attempt = retryRef.current + 1;
         retryRef.current = attempt;
         const baseDelay = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
@@ -136,13 +186,17 @@ export function useMatchSocket(matchId: string) {
     window.addEventListener("offline", handleOffline);
 
     connect();
+    const poll = setInterval(() => {
+      if (navigator.onLine) void refresh().catch(() => undefined);
+    }, 15000);
 
     return () => {
+      clearInterval(poll);
       disposed = true;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       if (timerRef.current) clearTimeout(timerRef.current);
       socketRef.current?.close();
     };
-  }, [matchId]);
+  }, [matchId, enabled]);
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Mic, MicOff, Volume2, Send } from "lucide-react";
+import { useMatchStore } from "@/store/useMatchStore";
 import { apiFetch, ApiError } from "@/lib/api";
 
 interface AskMatchPanelProps {
@@ -10,42 +11,11 @@ interface AskMatchPanelProps {
   onRequireAuth: () => void;
 }
 
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-}
-
-type SpeechWindow = Window & {
-  SpeechRecognition?: new () => SpeechRecognitionLike;
-  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-};
-
-const SUGGESTIONS = [
-  "Current score",
-  "Top scorer",
-  "Most wickets",
-  "Last wicket",
-];
+import { useVoiceInput } from "@/hooks/useVoiceInput";
+const SUGGESTIONS = ["Current score", "Top scorer", "Most wickets", "Last wicket"];
 
 export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelProps) {
+  const signedIn = useMatchStore((state) => Boolean(state.user));
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [answer, setAnswer] = useState<{
@@ -54,26 +24,26 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     asOfSeq?: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-
-  useEffect(() => {
-    const win = window as SpeechWindow;
-    setSpeechSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
-    return () => {
-      recognitionRef.current?.stop();
-    };
-  }, []);
-
+  const { listening, speechSupported, toggleVoice, language, setLanguage, cancel } = useVoiceInput(
+    setQuestion,
+    setError,
+  );
+  const [speaking, setSpeaking] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const stop = () => {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    setPaused(false);
+  };
   const askQuestion = async (prompt: string) => {
-    if (!token) {
+    if (!signedIn) {
       onRequireAuth();
       return;
     }
     const trimmed = prompt.trim();
     if (trimmed.length < 2) return;
 
+    stop();
     setLoading(true);
     setError(null);
     setAnswer(null);
@@ -89,7 +59,7 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
           method: "POST",
           body: JSON.stringify({ question: trimmed }),
         },
-        token
+        token,
       );
       setAnswer({
         text: res.answer,
@@ -108,47 +78,14 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     void askQuestion(question);
   };
 
-  const toggleVoice = () => {
-    const win = window as SpeechWindow;
-    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechCtor) return;
-
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-
-    const recognition = new SpeechCtor();
-    recognition.lang = "en-US";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        // User reviews and confirms editable transcript before submitting
-        setQuestion(transcript);
-        setError(null);
-      }
-    };
-    recognition.onerror = () => {
-      setListening(false);
-      setError("Microphone access denied or unavailable");
-    };
-    recognition.onend = () => {
-      setListening(false);
-    };
-
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
-  };
-
   const speakAnswer = () => {
     if (!answer || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer.text));
+    const utterance = new SpeechSynthesisUtterance(answer.text);
+    utterance.lang = "en-IN";
+    utterance.onend = utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
   };
 
   return (
@@ -179,6 +116,43 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
         ))}
       </div>
 
+      {speechSupported && (
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          <select
+            aria-label="Recognition language"
+            disabled={listening}
+            className="rounded bg-[var(--kb-bg)] py-2"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+          >
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">हिन्दी</option>
+            <option value="ta-IN">தமிழ்</option>
+          </select>
+          {listening && (
+            <>
+              <span role="status" className="animate-live-dot">
+                Listening…
+              </span>
+              <button onClick={cancel}>Cancel</button>
+            </>
+          )}
+        </div>
+      )}
+      {speaking && (
+        <div className="mt-3 flex gap-4 text-sm">
+          <button
+            onClick={() => {
+              if (paused) speechSynthesis.resume();
+              else speechSynthesis.pause();
+              setPaused(!paused);
+            }}
+          >
+            {paused ? "Resume" : "Pause"}
+          </button>
+          <button onClick={stop}>Stop reading</button>
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
         <input
           type="text"
@@ -186,7 +160,7 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask about score, overs, or wickets"
           aria-label="Ask a match question"
-          className="flex-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder:text-[var(--kb-muted)] focus:border-[var(--kb-accent)] focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder:text-[var(--kb-muted)] focus:border-[var(--kb-accent)] focus:outline-none"
         />
         {speechSupported && (
           <button
@@ -205,7 +179,7 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
         )}
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || listening}
           aria-label="Submit question"
           className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--kb-accent)] text-[var(--kb-accent-fg)] hover:opacity-90 disabled:opacity-50"
         >
@@ -218,9 +192,7 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
           {error}
         </p>
       )}
-      {loading && (
-        <p className="mt-2.5 text-xs text-[var(--kb-muted)]">Checking verified match facts...</p>
-      )}
+      {loading && <p className="mt-2.5 text-xs text-[var(--kb-muted)]">Checking verified match facts...</p>}
 
       {answer && (
         <div
@@ -233,7 +205,7 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
           <div className="flex items-start justify-between gap-2">
             <div>
               <p>{answer.text}</p>
-              {typeof answer.asOfSeq === "number" && (
+              {!answer.refused && typeof answer.asOfSeq === "number" && (
                 <p className="mt-1 text-[10px] text-[var(--kb-muted)] tabular-nums">
                   Verified as of seq #{answer.asOfSeq}
                 </p>

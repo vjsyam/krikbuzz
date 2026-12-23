@@ -28,7 +28,8 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       setSession(res.token, res.user);
-      router.push("/matches/demo");
+      const next = new URLSearchParams(window.location.search).get("next") ?? "/";
+      router.push(/^\/(?:[\w-]+\/)*[\w-]*$/.test(next) ? next : "/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to sign in");
     } finally {
@@ -63,7 +64,10 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="login-password" className="mb-1 block text-xs font-medium text-[var(--kb-text)]">
+              <label
+                htmlFor="login-password"
+                className="mb-1 block text-xs font-medium text-[var(--kb-text)]"
+              >
                 Password
               </label>
               <div className="relative">
@@ -88,7 +92,10 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <p className="rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-3 py-2 text-xs text-[var(--kb-danger)]" role="alert">
+              <p
+                className="rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-3 py-2 text-xs text-[var(--kb-danger)]"
+                role="alert"
+              >
                 {error}
               </p>
             )}

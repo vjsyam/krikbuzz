@@ -17,6 +17,8 @@ interface BowlerRow {
   legalBalls: number;
   runs: number;
   wickets: number;
+  maidens: number;
+  overRuns: number;
 }
 
 export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
@@ -24,7 +26,7 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
 
   const inningsBalls = useMemo(
     () => balls.filter((b) => b.innings === selectedInnings),
-    [balls, selectedInnings]
+    [balls, selectedInnings],
   );
 
   const { batters, bowlers, extrasTotal, totalRuns, totalWickets, legalBalls, fallOfWickets } =
@@ -50,7 +52,9 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
         if (b.runs === 4) bat.fours += 1;
         if (b.runs === 6) bat.sixes += 1;
         if (b.isWicket) {
-          bat.dismissal = `${b.wicketType ?? "out"} b ${b.bowler}`;
+          bat.dismissal = /^run[ _]out$/i.test(b.wicketType ?? "")
+            ? "run out"
+            : `${b.wicketType ?? "out"} b ${b.bowler}`;
           fow.push({
             wicket: b.totalWickets,
             score: b.totalRuns,
@@ -59,18 +63,36 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
           });
         }
         batMap.set(b.batter, bat);
+        if (b.nonStriker && !batMap.has(b.nonStriker))
+          batMap.set(b.nonStriker, {
+            name: b.nonStriker,
+            dismissal: "not out",
+            runs: 0,
+            balls: 0,
+            fours: 0,
+            sixes: 0,
+          });
 
         const bowl = bowlMap.get(b.bowler) ?? {
           name: b.bowler,
           legalBalls: 0,
           runs: 0,
           wickets: 0,
+          maidens: 0,
+          overRuns: 0,
         };
         if (b.extraType !== "BYE" && b.extraType !== "LEG_BYE") {
           bowl.runs += b.runs + b.extras;
+          bowl.overRuns += b.runs + b.extras;
         }
-        if (b.isLegal) bowl.legalBalls += 1;
-        if (b.isWicket && b.wicketType !== "run_out") bowl.wickets += 1;
+        if (b.isLegal) {
+          bowl.legalBalls += 1;
+          if (b.legalBalls % 6 === 0) {
+            if (!bowl.overRuns) bowl.maidens++;
+            bowl.overRuns = 0;
+          }
+        }
+        if (b.isWicket && !/^run[ _]out$/i.test(b.wicketType ?? "")) bowl.wickets += 1;
         bowlMap.set(b.bowler, bowl);
       }
 
@@ -161,9 +183,7 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
                       <td className="px-2 py-2 text-right tabular-nums text-[var(--kb-muted)]">
                         {bat.sixes}
                       </td>
-                      <td className="px-4 py-2 text-right tabular-nums text-[var(--kb-muted)]">
-                        {sr}
-                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums text-[var(--kb-muted)]">{sr}</td>
                     </tr>
                   );
                 })}
@@ -173,7 +193,10 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
                   <td className="px-4 py-2 font-medium text-[var(--kb-muted)]" colSpan={2}>
                     Extras
                   </td>
-                  <td className="px-2 py-2 text-right font-semibold tabular-nums text-[var(--kb-text)]" colSpan={5}>
+                  <td
+                    className="px-2 py-2 text-right font-semibold tabular-nums text-[var(--kb-text)]"
+                    colSpan={5}
+                  >
                     {extrasTotal}
                   </td>
                 </tr>
@@ -181,7 +204,10 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
                   <td className="px-4 py-2 font-semibold text-[var(--kb-text)]" colSpan={2}>
                     Total ({formatOvers(legalBalls)} overs)
                   </td>
-                  <td className="px-2 py-2 text-right font-bold tabular-nums text-[var(--kb-text)]" colSpan={5}>
+                  <td
+                    className="px-2 py-2 text-right font-bold tabular-nums text-[var(--kb-text)]"
+                    colSpan={5}
+                  >
                     {totalRuns}/{totalWickets}
                   </td>
                 </tr>
@@ -196,6 +222,7 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
                 <tr>
                   <th className="px-4 py-2 font-medium">Bowler</th>
                   <th className="px-2 py-2 text-right font-medium">O</th>
+                  <th className="px-2 py-2 text-right font-medium">M</th>
                   <th className="px-2 py-2 text-right font-medium">R</th>
                   <th className="px-2 py-2 text-right font-medium">W</th>
                   <th className="px-4 py-2 text-right font-medium">Econ</th>
@@ -203,25 +230,21 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
               </thead>
               <tbody className="divide-y divide-[var(--kb-border)]">
                 {bowlers.map((bowl) => {
-                  const econ =
-                    bowl.legalBalls > 0
-                      ? ((bowl.runs * 6) / bowl.legalBalls).toFixed(2)
-                      : "0.00";
+                  const econ = bowl.legalBalls > 0 ? ((bowl.runs * 6) / bowl.legalBalls).toFixed(2) : "0.00";
                   return (
                     <tr key={bowl.name}>
                       <td className="px-4 py-2 font-medium text-[var(--kb-text)]">{bowl.name}</td>
                       <td className="px-2 py-2 text-right tabular-nums text-[var(--kb-muted)]">
                         {formatOvers(bowl.legalBalls)}
                       </td>
+                      <td className="px-2 py-2 text-right">{bowl.maidens}</td>
                       <td className="px-2 py-2 text-right tabular-nums text-[var(--kb-muted)]">
                         {bowl.runs}
                       </td>
                       <td className="px-2 py-2 text-right font-semibold tabular-nums text-[var(--kb-text)]">
                         {bowl.wickets}
                       </td>
-                      <td className="px-4 py-2 text-right tabular-nums text-[var(--kb-muted)]">
-                        {econ}
-                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums text-[var(--kb-muted)]">{econ}</td>
                     </tr>
                   );
                 })}
@@ -233,9 +256,7 @@ export function ScorecardTable({ balls }: { balls: BallDTO[] }) {
             <div className="px-4 py-3">
               <p className="text-xs font-semibold text-[var(--kb-text)]">Fall of Wickets</p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--kb-muted)] tabular-nums">
-                {fallOfWickets
-                  .map((f) => `${f.wicket}-${f.score} (${f.batter}, ${f.over} ov)`)
-                  .join(" · ")}
+                {fallOfWickets.map((f) => `${f.wicket}-${f.score} (${f.batter}, ${f.over} ov)`).join(" · ")}
               </p>
             </div>
           )}

@@ -1,7 +1,7 @@
 "use client";
 
-import MatchCentrePage from "@/app/page";
+import MatchCentre from "@/components/MatchCentre";
 
-export default function MatchDetailPage() {
-  return <MatchCentrePage />;
+export default function MatchDetailPage({ params: { id } }: { params: { id: string } }) {
+  return <MatchCentre key={id} matchId={id} />;
 }
