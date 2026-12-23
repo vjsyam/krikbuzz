@@ -11,3 +11,4 @@
 9. **Security Hygiene**: Never expose `passwordHash`, JWT secrets, or provider API keys in responses or logs. Validate all request bodies and query params with Zod. Enforce `ADMIN` role server-side for `POST /api/matches/:id/simulate`.
 10. **Exact API Contract**: Never break the paths, methods, or required JSON response fields documented in `PROJECT_SPEC.md`.
 11. **Phase Gate**: At the end of each phase, run relevant tests, typecheck, and lint; update `IMPLEMENTATION_PLAN.md`; commit cleanly to git; report actual results.
+
