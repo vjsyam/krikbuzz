@@ -1,0 +1,6 @@
+{
+  "framework": "nextjs",
+  "installCommand": "pnpm install --frozen-lockfile=false",
+  "buildCommand": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/web build",
+  "outputDirectory": "apps/web/.next"
+}
