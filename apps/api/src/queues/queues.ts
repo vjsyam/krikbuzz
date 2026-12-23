@@ -2,7 +2,7 @@ import { Queue } from "bullmq";
 import { env } from "../config/env.js";
 import type { BallFactInput } from "../ai/provider.js";
 
-const connection = { url: env.REDIS_URL };
+const connection = { url: env.REDIS_URL, maxRetriesPerRequest: null };
 
 export interface CommentaryJobData {
   ballId: string;

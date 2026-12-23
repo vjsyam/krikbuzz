@@ -8,7 +8,7 @@ import { generateAndSaveInningsSummary } from "../services/summaryService.js";
 import { sendWicketPushNotifications } from "../services/pushService.js";
 import type { CommentaryJobData, SummaryJobData, WicketPushJobData } from "./queues.js";
 
-const connection = { url: env.REDIS_URL };
+const connection = { url: env.REDIS_URL, maxRetriesPerRequest: null };
 
 export function startWorkers(): Worker[] {
   const commentaryWorker = new Worker<CommentaryJobData>(

@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { commentaryQueue, pushQueue, summaryQueue } from "../queues/queues.js";
 import { toBallDTO } from "./matchService.js";
+import { sendWicketPushNotifications } from "./pushService.js";
 import { logger } from "../lib/logger.js";
 import { z } from "zod";
 
@@ -24,16 +25,26 @@ export async function dispatchJobs() {
       const { matchId, innings, cycle, seq } = ball;
       const fact = toBallDTO(ball);
       if (ball.isWicket && Date.now() - ball.createdAt.getTime() < 60000) {
-        await pushQueue.add(
-          "wicket",
-          {
-            matchId,
-            seq,
-            title: "SIMULATED · Wicket! " + ball.totalRuns + "/" + ball.totalWickets,
-            body: ball.batter + " out at " + fact.overs + " overs. Open the match for details.",
-          },
-          { jobId: "wicket-" + ballId },
-        );
+        const pushData = {
+          matchId,
+          seq,
+          title: "SIMULATED · Wicket! " + ball.totalRuns + "/" + ball.totalWickets,
+          body: ball.batter + " out at " + fact.overs + " overs. Open the match for details.",
+        };
+        try {
+          await pushQueue.add("wicket", pushData, { jobId: "wicket-" + ballId });
+        } catch (pushErr) {
+          logger.warn(
+            { err: pushErr instanceof Error ? pushErr.message : String(pushErr), seq },
+            "BullMQ push enqueue failed; sending wicket push directly",
+          );
+          await sendWicketPushNotifications(pushData).catch((err) => {
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), seq },
+              "Direct wicket push delivery failed",
+            );
+          });
+        }
       }
       if (inningsCompleted)
         await summaryQueue.add(
@@ -52,8 +63,11 @@ export async function dispatchJobs() {
         data: { publishedAt: new Date(), attempts: { increment: 1 } },
       });
     }
-  } catch {
-    logger.warn("Delivery jobs awaiting retry");
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      "Delivery jobs awaiting retry",
+    );
   } finally {
     busy = false;
   }
