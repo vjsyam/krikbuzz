@@ -61,7 +61,11 @@ async function aiFetch(
     });
     if (!limit.allowed) throw new Error("AI request budget exhausted");
     const res = await fetch(url, { ...options, redirect: "error" });
-    if (!res.ok) throw new Error("AI service returned " + res.status);
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      const tag = /requests per day|RPD|quota/i.test(body) ? " (daily_quota)" : "";
+      throw new Error(`AI service returned ${res.status}${tag}`);
+    }
     return res;
   });
 }
@@ -111,14 +115,16 @@ function parseSummaryHighlights(raw: string): [string, string, string] | null {
 }
 
 class GeminiProvider implements AiProvider {
-  public readonly name = "gemini";
+  public readonly name: string;
   public readonly configured = true;
   private readonly breaker = new CircuitBreaker(6, 15000);
 
   constructor(
     private readonly apiKey: string,
     private readonly model: string,
-  ) {}
+  ) {
+    this.name = `gemini:${model}`;
+  }
 
   private async callGemini(systemPrompt: string, userPrompt: string): Promise<string> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -194,14 +200,16 @@ class GeminiProvider implements AiProvider {
 }
 
 class GroqProvider implements AiProvider {
-  public readonly name = "groq";
+  public readonly name: string;
   public readonly configured = true;
   private readonly breaker = new CircuitBreaker(6, 15000);
 
   constructor(
     private readonly apiKey: string,
     private readonly model: string,
-  ) {}
+  ) {
+    this.name = `groq:${model}`;
+  }
 
   private async callGroq(systemPrompt: string, userPrompt: string): Promise<string> {
     const response = await aiFetch(
@@ -306,6 +314,7 @@ export class DualAiProvider implements AiProvider {
   public readonly configured = true;
   public readonly name: string;
   private nextIndex = 0;
+  private readonly cooldownUntil = new Map<string, number>();
 
   constructor(private readonly providers: AiProvider[]) {
     if (providers.length === 0) {
@@ -315,15 +324,22 @@ export class DualAiProvider implements AiProvider {
   }
 
   private async withFailover<T>(fn: (provider: AiProvider) => Promise<T>): Promise<T> {
+    const now = Date.now();
     const start = this.nextIndex % this.providers.length;
     this.nextIndex = (start + 1) % this.providers.length;
     let lastError: unknown;
     for (let i = 0; i < this.providers.length; i += 1) {
       const provider = this.providers[(start + i) % this.providers.length]!;
+      if ((this.cooldownUntil.get(provider.name) ?? 0) > now) continue;
       try {
         return await fn(provider);
       } catch (err) {
         lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("daily_quota")) {
+          // Stop hammering a provider whose daily quota is exhausted for 15 minutes.
+          this.cooldownUntil.set(provider.name, Date.now() + 15 * 60_000);
+        }
       }
     }
     throw lastError instanceof Error ? lastError : new Error("All AI providers failed");
@@ -353,10 +369,21 @@ export function getAiProvider(): AiProvider {
 
   const available: AiProvider[] = [];
   if (env.GEMINI_API_KEY) {
-    available.push(new GeminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL));
+    // Verified HTTP 200 text models (excludes Live API audio/video models and 3.5-flash-lite).
+    const geminiModels = Array.from(
+      new Set(["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.7-flash"]),
+    );
+    for (const model of geminiModels) {
+      available.push(new GeminiProvider(env.GEMINI_API_KEY, model));
+    }
   }
   if (env.GROQ_API_KEY) {
-    available.push(new GroqProvider(env.GROQ_API_KEY, env.GROQ_MODEL));
+    const groqModels = Array.from(
+      new Set(["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]),
+    );
+    for (const model of groqModels) {
+      available.push(new GroqProvider(env.GROQ_API_KEY, model));
+    }
   }
 
   if (available.length >= 2) {

@@ -96,6 +96,14 @@ function addClient(client: ClientState): void {
   set.add(client);
 }
 
+/**
+ * Number of active WebSocket viewers subscribed to a match on this instance.
+ * Used to avoid burning free-tier AI commentary quota when nobody is watching.
+ */
+export function getMatchClientCount(matchId: string): number {
+  return clientsByMatch.get(matchId)?.size ?? 0;
+}
+
 function removeClient(client: ClientState): void {
   const set = clientsByMatch.get(client.matchId);
   if (!set) return;

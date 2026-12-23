@@ -40,7 +40,7 @@ const EnvSchema = z.object({
   // AI Provider
   AI_PROVIDER: z.enum(["gemini", "groq", "none"]).default("none"),
   GEMINI_API_KEY: z.string().optional().default(""),
-  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_MODEL: z.string().default("gemini-3.1-flash-lite"),
   GROQ_API_KEY: z.string().optional().default(""),
   GROQ_MODEL: z.string().default("qwen/qwen3.8-27b"),
 

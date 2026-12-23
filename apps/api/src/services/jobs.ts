@@ -2,6 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import { commentaryQueue, pushQueue, summaryQueue } from "../queues/queues.js";
 import { toBallDTO } from "./matchService.js";
 import { sendWicketPushNotifications } from "./pushService.js";
+import { getMatchClientCount } from "../ws/wsServer.js";
 import { logger } from "../lib/logger.js";
 import { z } from "zod";
 
@@ -52,7 +53,7 @@ export async function dispatchJobs() {
           { matchId, innings, cycle },
           { jobId: "summary-" + matchId + "-" + cycle + "-" + innings },
         );
-      if (!ball.commentary)
+      if (!ball.commentary && getMatchClientCount(matchId) > 0)
         await commentaryQueue.add(
           "ball",
           { ballId, matchId, fact },

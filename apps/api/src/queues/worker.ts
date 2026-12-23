@@ -19,6 +19,11 @@ export function startWorkers(): Worker[] {
         return { skipped: true, reason: "ai_unconfigured" };
       }
 
+      // Never let a stale backlog starve fresh live deliveries on screen.
+      if (Date.now() - job.timestamp > 90_000) {
+        return { skipped: true, reason: "stale" };
+      }
+
       const saved = await prisma.ball.findUnique({
         where: { id: job.data.ballId },
         select: { commentary: true },

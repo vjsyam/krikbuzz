@@ -26,10 +26,10 @@ export interface WicketPushJobData {
 export const commentaryQueue = new Queue<CommentaryJobData>("krikbuzz-commentary", {
   connection,
   defaultJobOptions: {
-    attempts: 4,
-    backoff: { type: "exponential", delay: 2000 },
-    removeOnComplete: 500,
-    removeOnFail: 200,
+    attempts: 2,
+    backoff: { type: "exponential", delay: 1500 },
+    removeOnComplete: 100,
+    removeOnFail: 100,
   },
 });
 
