@@ -7,18 +7,33 @@
     "node": ">=18.18.0"
   },
   "scripts": {
-    "dev": "pnpm --parallel -r run dev",
+    "db:clients": "pnpm --filter @krikbuzz/api db:generate && pnpm --filter @krikbuzz/database generate",
+    "setup": "pnpm install --frozen-lockfile && node scripts/init.mjs && pnpm db:clients && pnpm build:libs",
+    "build:libs": "pnpm --filter @krikbuzz/cricket-engine build && pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/database build",
+    "dev": "node scripts/dev.mjs",
+    "start:api": "node apps/api/dist/index.js",
+    "start:worker": "node apps/api/dist/worker.js",
+    "start:web": "node apps/web/node_modules/next/dist/bin/next start apps/web",
+    "check:env": "node scripts/verify-env.mjs",
+    "check:cricket": "node --dns-result-order=ipv4first scripts/check-cricket.mjs",
+    "check:ai": "node --dns-result-order=ipv4first scripts/check-ai.mjs",
+    "test:e2e": "playwright test",
+    "test:local": "node tests/local-contract.mjs",
     "build": "pnpm --filter @krikbuzz/cricket-engine build && pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/database build && pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/simulator build && pnpm --filter @krikbuzz/worker build && pnpm --filter @krikbuzz/web build",
     "typecheck": "pnpm -r run typecheck",
     "lint": "pnpm -r run lint",
     "test": "pnpm --filter @krikbuzz/cricket-engine test && pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/api test",
     "test:contract": "pnpm --filter @krikbuzz/api test",
-    "test:load": "k6 run tests/load/ws-50-clients.js",
-    "db:generate": "pnpm --filter @krikbuzz/database generate",
-    "db:migrate": "pnpm --filter @krikbuzz/database migrate:deploy",
-    "db:seed": "pnpm --filter @krikbuzz/database seed"
+    "test:load": "node tests/load/ws-50-clients-native.mjs",
+    "db:generate": "pnpm db:clients",
+    "db:migrate": "node -r ./apps/api/node_modules/dotenv/config apps/api/node_modules/prisma/build/index.js migrate deploy --schema apps/api/prisma/schema.prisma",
+    "db:seed": "node apps/api/node_modules/tsx/dist/cli.mjs apps/api/prisma/seed.ts"
   },
   "devDependencies": {
-    "typescript": "5.7.3"
+    "@axe-core/playwright": "4.10.2",
+    "@playwright/test": "1.56.1",
+    "prettier": "3.5.3",
+    "typescript": "5.7.3",
+    "ws": "8.18.3"
   }
 }

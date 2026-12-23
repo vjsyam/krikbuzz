@@ -11,3 +11,12 @@ playwright-report
 test-results
 prisma/*.db
 .DS_Store
+
+
+packages/database/generated/
+
+.runtime/
+
+
+
+/benchmark.json
