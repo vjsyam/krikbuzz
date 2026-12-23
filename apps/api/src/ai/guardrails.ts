@@ -21,19 +21,23 @@ export function verifiedLine(raw: string, b: BallFactInput) {
   const line = raw.replace(/\s+/g, " ").trim();
   const clean = line.replaceAll(b.batter, "").replaceAll(b.bowler, "");
   const numbers = clean.match(/\d+(?:[./]\d+)?/g) ?? [];
-  const allowed = [b.runs, b.extras, b.runs + b.extras, b.overs, b.totalRuns + "/" + b.totalWickets].map(
-    String,
-  );
+  const allowed = [
+    b.runs,
+    b.extras,
+    b.runs + b.extras,
+    b.overs,
+    b.totalRuns,
+    b.totalWickets,
+    b.totalRuns + "/" + b.totalWickets,
+  ].map(String);
   if (
     !line ||
-    line.split(" ").length > 24 ||
-    line.length > 200 ||
+    line.split(" ").length > 35 ||
+    line.length > 260 ||
     !(line.includes(b.batter) || line.includes(b.bowler)) ||
     numbers.some((n) => !allowed.includes(n)) ||
-    /\b(crowd|fans|stadium|mph|kph|km|record|thrill|nerves|cover|midwicket|mid-off|mid-on|slip|rope|drive|pull|cut|sweep|flick|loft|yorker|bouncer|spin|pace|fine leg|square leg|long on|long off|dive|smile|cheer|historic|fifty|century)\w*\b/i.test(
-      clean,
-    ) ||
-    (!b.isWicket && /\b(out|gone|dismiss\w*|wicket|caught|lbw|bowled)\b/i.test(clean)) ||
+    /\b(crowd|fans|stadium|mph|kph|km|record|historic|fifty|century)\w*\b/i.test(clean) ||
+    (!b.isWicket && /\b(dismiss\w*|wicket|caught|lbw)\b/i.test(clean)) ||
     (b.isWicket && !/\b(out|gone|dismiss\w*|wicket|caught|lbw|bowled)\b/i.test(clean)) ||
     (b.runs !== 6 && /\bsix\b/i.test(clean)) ||
     (b.runs !== 4 && /\bfour\b/i.test(clean)) ||
