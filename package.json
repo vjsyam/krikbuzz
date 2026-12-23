@@ -8,13 +8,15 @@
   },
   "scripts": {
     "dev": "pnpm --parallel -r run dev",
-    "build": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/web build",
+    "build": "pnpm --filter @krikbuzz/cricket-engine build && pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/database build && pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/simulator build && pnpm --filter @krikbuzz/worker build && pnpm --filter @krikbuzz/web build",
     "typecheck": "pnpm -r run typecheck",
     "lint": "pnpm -r run lint",
-    "test": "pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/api test",
-    "db:generate": "pnpm --filter @krikbuzz/api db:generate",
-    "db:push": "pnpm --filter @krikbuzz/api db:push",
-    "db:seed": "pnpm --filter @krikbuzz/api db:seed"
+    "test": "pnpm --filter @krikbuzz/cricket-engine test && pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/api test",
+    "test:contract": "pnpm --filter @krikbuzz/api test",
+    "test:load": "k6 run tests/load/ws-50-clients.js",
+    "db:generate": "pnpm --filter @krikbuzz/database generate",
+    "db:migrate": "pnpm --filter @krikbuzz/database migrate:deploy",
+    "db:seed": "pnpm --filter @krikbuzz/database seed"
   },
   "devDependencies": {
     "typescript": "5.7.3"

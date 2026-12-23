@@ -41,10 +41,17 @@ describe("chat moderation baseline (M5)", () => {
 describe("API contract & auth enforcement", () => {
   const app = createApp();
 
-  it("returns 200 status ok on GET /api/health", async () => {
+  it("returns exact {\"status\":\"ok\"} on GET /api/health", async () => {
     const res = await request(app).get("/api/health");
     expect(res.status).toBe(200);
-    expect(res.body.status).toBe("ok");
+    expect(res.body).toEqual({ status: "ok" });
+  });
+
+  it("exposes GET /api/ready with database and redis checks", async () => {
+    const res = await request(app).get("/api/ready");
+    expect([200, 503]).toContain(res.status);
+    expect(res.body).toHaveProperty("checks.database");
+    expect(res.body).toHaveProperty("checks.redis");
   });
 
   it("rejects unauthenticated access to protected endpoints", async () => {

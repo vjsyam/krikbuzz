@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -29,6 +30,19 @@ export function createApp() {
   app.use(
     pinoHttp({
       logger,
+      genReqId: (req, res) => {
+        const incoming = req.headers["x-request-id"];
+        const requestId =
+          typeof incoming === "string" && incoming.trim().length > 0
+            ? incoming.trim()
+            : crypto.randomUUID();
+        res.setHeader("x-request-id", requestId);
+        return requestId;
+      },
+      customProps: (req) => ({
+        requestId: req.id,
+        matchId: (req as express.Request).params?.id,
+      }),
       autoLogging: {
         ignore: (req) => req.url === "/api/health",
       },

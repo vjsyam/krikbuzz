@@ -97,6 +97,40 @@ importers:
         specifier: 2.1.9
         version: 2.1.9(@types/node@22.10.7)
 
+  apps/simulator:
+    dependencies:
+      '@krikbuzz/cricket-engine':
+        specifier: workspace:*
+        version: link:../../packages/cricket-engine
+      '@krikbuzz/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      dotenv:
+        specifier: 16.4.7
+        version: 16.4.7
+      ioredis:
+        specifier: 5.4.2
+        version: 5.4.2
+      pino:
+        specifier: 9.6.0
+        version: 9.6.0
+      zod:
+        specifier: 3.24.2
+        version: 3.24.2
+    devDependencies:
+      '@krikbuzz/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/node':
+        specifier: 22.10.7
+        version: 22.10.7
+      tsx:
+        specifier: 4.19.2
+        version: 4.19.2
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
   apps/web:
     dependencies:
       '@krikbuzz/shared':
@@ -151,6 +185,82 @@ importers:
       tailwindcss:
         specifier: 3.4.17
         version: 3.4.17
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
+  apps/worker:
+    dependencies:
+      '@krikbuzz/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      bullmq:
+        specifier: 5.34.8
+        version: 5.34.8
+      dotenv:
+        specifier: 16.4.7
+        version: 16.4.7
+      ioredis:
+        specifier: 5.4.2
+        version: 5.4.2
+      pino:
+        specifier: 9.6.0
+        version: 9.6.0
+      zod:
+        specifier: 3.24.2
+        version: 3.24.2
+    devDependencies:
+      '@krikbuzz/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/node':
+        specifier: 22.10.7
+        version: 22.10.7
+      tsx:
+        specifier: 4.19.2
+        version: 4.19.2
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
+  packages/config: {}
+
+  packages/cricket-engine:
+    devDependencies:
+      '@krikbuzz/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vitest:
+        specifier: 2.1.9
+        version: 2.1.9(@types/node@22.10.7)
+
+  packages/database:
+    dependencies:
+      '@prisma/client':
+        specifier: 5.22.0
+        version: 5.22.0(prisma@5.22.0)
+      argon2:
+        specifier: 0.41.1
+        version: 0.41.1
+      dotenv:
+        specifier: 16.4.7
+        version: 16.4.7
+    devDependencies:
+      '@krikbuzz/config':
+        specifier: workspace:*
+        version: link:../config
+      '@types/node':
+        specifier: 22.10.7
+        version: 22.10.7
+      prisma:
+        specifier: 5.22.0
+        version: 5.22.0
+      tsx:
+        specifier: 4.19.2
+        version: 4.19.2
       typescript:
         specifier: 5.7.3
         version: 5.7.3
