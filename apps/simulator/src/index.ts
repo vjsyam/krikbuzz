@@ -3,7 +3,12 @@ import { z } from "zod";
 import pino from "pino";
 import Redis from "ioredis";
 import { prisma, disconnectDatabase } from "@krikbuzz/database";
-import { applyDelivery, getBucketForRuns, type ExtraType } from "@krikbuzz/cricket-engine";
+import {
+  applyDelivery,
+  getBucketForRuns,
+  type DismissalType,
+  type ExtraType,
+} from "@krikbuzz/cricket-engine";
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -33,7 +38,7 @@ function pickDelivery(batter: string, nonStriker: string, bowler: string) {
   let extras = 0;
   let extrasType: ExtraType = "NONE";
   let isWicket = false;
-  let dismissalType: string | null = null;
+  let dismissalType: DismissalType | null = null;
 
   if (roll < 0.05) {
     extrasType = "WIDE";
@@ -44,7 +49,7 @@ function pickDelivery(batter: string, nonStriker: string, bowler: string) {
     batterRuns = Math.random() < 0.4 ? 1 : 0;
   } else if (roll < 0.13) {
     isWicket = true;
-    const types = ["caught", "bowled", "lbw", "run out"];
+    const types: DismissalType[] = ["caught", "bowled", "lbw", "run_out"];
     dismissalType = types[Math.floor(Math.random() * types.length)] ?? "caught";
   } else if (roll < 0.36) {
     batterRuns = 0;
