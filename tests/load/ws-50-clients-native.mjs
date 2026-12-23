@@ -1,121 +1,135 @@
-#!/usr/bin/env node
 import WebSocket from "ws";
-
-/**
- * Native 50-client WebSocket load & replay verifier.
- * Splits clients across two API gateways, verifies:
- * - Zero missing sequences
- * - Zero duplicate applied balls
- * - Strictly increasing sequence order
- * - Reconnect replay after disconnecting a subset of clients
- * - Reports REAL p50, p95, p99, and max latency (never fabricated).
- *
- * Usage:
- *   GATEWAY_A=ws://localhost:4001/ws GATEWAY_B=ws://localhost:4002/ws MATCH_ID=demo DURATION_MS=20000 node tests/load/ws-50-clients-native.mjs
- */
-const GATEWAY_A = process.env.GATEWAY_A || "ws://localhost:8080/ws";
-const GATEWAY_B = process.env.GATEWAY_B || "ws://localhost:8080/ws";
-const MATCH_ID = process.env.MATCH_ID || "demo";
-const CLIENT_COUNT = Number(process.env.CLIENTS || 50);
-const DURATION_MS = Number(process.env.DURATION_MS || 20000);
-
-function percentile(sorted, p) {
-  if (sorted.length === 0) return null;
-  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
-  return sorted[idx];
-}
-
-const clients = [];
-const latencies = [];
-let duplicateCount = 0;
-let outOfOrderCount = 0;
-
-function connectClient(index, since = 0) {
-  const baseUrl = index % 2 === 0 ? GATEWAY_A : GATEWAY_B;
-  const url = `${baseUrl}?matchId=${encodeURIComponent(MATCH_ID)}&since=${since}`;
-  const state = clients[index] || {
-    index,
-    seen: new Set(),
-    lastSeq: since,
-    errors: 0,
-    ws: null,
-  };
-  clients[index] = state;
-
-  const ws = new WebSocket(url);
-  state.ws = ws;
-
+import { writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+const gateways = [
+  process.env.GATEWAY_A || "ws://127.0.0.1:4301/ws",
+  process.env.GATEWAY_B || "ws://127.0.0.1:4302/ws",
+];
+const api = process.env.BENCH_API || "http://127.0.0.1:4301";
+const match = "demo";
+const count = 100;
+const cursor = async () => (await (await fetch(api + "/api/matches/demo")).json()).match.nextSeq - 1;
+const start = await cursor();
+const clients = Array.from({ length: 50 }, (_, i) => ({
+  i,
+  seq: start,
+  ready: false,
+  log: new Map(),
+  errors: 0,
+}));
+const began = Date.now();
+const cpu = process.cpuUsage();
+let duplicates = 0,
+  unordered = 0,
+  connections = 0;
+function connect(c) {
+  const ws = new WebSocket(gateways[c.i % 2] + "?matchId=" + match + "&since=" + c.seq);
+  c.ws = ws;
+  c.ready = false;
+  ws.on("error", () => c.errors++);
+  ws.on("open", () => connections++);
   ws.on("message", (raw) => {
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      state.errors += 1;
+    const m = JSON.parse(raw);
+    if (m.type === "error") c.errors++;
+    if (m.type === "replay_complete") {
+      if (c.reconnect) c.recovery = Date.now() - c.reconnect;
+      c.ready = true;
+    }
+    if (m.type !== "ball") return;
+    if (!Number.isInteger(m.seq) || m.matchId !== match) {
+      c.errors++;
       return;
     }
-    if (msg.type === "ball") {
-      if (state.seen.has(msg.seq)) {
-        duplicateCount += 1;
-        return;
-      }
-      if (msg.seq < state.lastSeq) {
-        outOfOrderCount += 1;
-      }
-      state.seen.add(msg.seq);
-      state.lastSeq = Math.max(state.lastSeq, msg.seq);
-
-      const ts = msg.createdAt || msg.eventTimestamp;
-      if (ts) {
-        const lag = Date.now() - new Date(ts).getTime();
-        if (lag >= 0 && lag < 60_000) latencies.push(lag);
-      }
+    if (c.log.has(m.seq)) {
+      duplicates++;
+      return;
     }
-  });
-
-  ws.on("error", () => {
-    state.errors += 1;
+    if (m.seq !== c.seq + 1) unordered++;
+    c.seq = m.seq;
+    c.log.set(m.seq, { ts: Date.parse(m.createdAt), received: Date.now(), replay: !c.ready });
   });
 }
-
-console.log(`Connecting ${CLIENT_COUNT} clients to match=${MATCH_ID} (A=${GATEWAY_A}, B=${GATEWAY_B})...`);
-for (let i = 0; i < CLIENT_COUNT; i++) {
-  connectClient(i, 0);
-}
-
-// Mid-test disconnect & reconnect replay of 10 clients
-setTimeout(() => {
-  console.log("Disconnecting 10 clients to verify cursor replay...");
-  for (let i = 0; i < Math.min(10, CLIENT_COUNT); i++) {
-    clients[i]?.ws?.close();
+clients.forEach(connect);
+const until = async (condition, ms) => {
+  const end = Date.now() + ms;
+  while (!condition() && Date.now() < end) await delay(20);
+  return Boolean(condition());
+};
+const ready = await until(() => clients.every((c) => c.ready), 15000);
+const baseline = await cursor();
+const last = baseline + count;
+if (ready && (await until(() => clients.every((c) => c.seq >= baseline + 30), 110000))) {
+  for (const c of clients.slice(0, 10)) {
+    c.ready = false;
+    c.ws.close();
   }
-  setTimeout(() => {
-    console.log("Reconnecting those 10 clients using their lastSeq...");
-    for (let i = 0; i < Math.min(10, CLIENT_COUNT); i++) {
-      connectClient(i, clients[i].lastSeq);
-    }
-  }, 2000);
-}, Math.floor(DURATION_MS / 2));
-
-setTimeout(() => {
-  for (const c of clients) c.ws?.close();
-
-  latencies.sort((a, b) => a - b);
-  const report = {
-    clients: CLIENT_COUNT,
-    matchId: MATCH_ID,
-    samples: latencies.length,
-    duplicates: duplicateCount,
-    outOfOrder: outOfOrderCount,
-    latencyMs: {
-      p50: percentile(latencies, 50),
-      p95: percentile(latencies, 95),
-      p99: percentile(latencies, 99),
-      max: latencies.length ? latencies[latencies.length - 1] : null,
-    },
-    maxSeqObserved: Math.max(0, ...clients.map((c) => c.lastSeq)),
-    totalErrors: clients.reduce((sum, c) => sum + c.errors, 0),
-  };
-
-  console.log(JSON.stringify(report, null, 2));
-  process.exit(report.outOfOrder > 0 || report.totalErrors > 0 ? 1 : 0);
-}, DURATION_MS);
+  await until(() => clients[25].seq >= baseline + 35, 20000);
+  for (const c of clients.slice(0, 10)) {
+    c.reconnect = Date.now();
+    connect(c);
+  }
+  await until(() => clients.every((c) => c.seq >= last), 225000);
+}
+clients.forEach((c) => c.ws.close());
+const final = await cursor();
+const records = clients.map((c) =>
+  Array.from({ length: count }, (_, j) => c.log.get(baseline + j + 1) ?? null),
+);
+const events = records.flat().filter(Boolean);
+const lag = events
+  .filter((e) => !e.replay)
+  .map((e) => e.received - e.ts)
+  .sort((a, b) => a - b);
+const quantile = (q) => lag[Math.max(0, Math.ceil(q * lag.length) - 1)] ?? null;
+const missing = count * 50 - events.length;
+const errors = clients.reduce((s, c) => s + c.errors, 0);
+const recovery = clients
+  .slice(0, 10)
+  .map((c, i) => ({ client: i, ms: c.recovery, balls: records[i].filter((e) => e?.replay).length }));
+const times = records[25].filter(Boolean).map((r) => r.ts);
+const report = {
+  test: "demo",
+  started: new Date(began),
+  durationMs: Date.now() - began,
+  gateways: gateways.map((g) => new URL(g).host),
+  baseline,
+  last,
+  generated: Math.min(count, final - baseline),
+  ready,
+  connections,
+  clients: 50,
+  expected: 5000,
+  received: events.length,
+  missing,
+  duplicates,
+  unordered,
+  errors,
+  liveSamples: lag.length,
+  recovery,
+  maxBallIntervalMs: Math.max(0, ...times.slice(1).map((t, i) => t - times[i])),
+  latencyMs: {
+    min: quantile(0),
+    median: quantile(0.5),
+    p95: quantile(0.95),
+    p99: quantile(0.99),
+    max: quantile(1),
+  },
+  driverCpuMicros: process.cpuUsage(cpu),
+  driverRss: process.memoryUsage().rss,
+};
+report.pass =
+  ready &&
+  !missing &&
+  !duplicates &&
+  !unordered &&
+  !errors &&
+  recovery.every((r) => r.balls >= 2 && r.ms != null) &&
+  lag.length > 0 &&
+  lag.every((n) => Number.isFinite(n) && n >= 0 && n < 1000) &&
+  report.maxBallIntervalMs <= 3000;
+console.log(JSON.stringify(report));
+writeFileSync(
+  process.env.BENCH_REPORT || "benchmark.json",
+  JSON.stringify({ report, records }, null, 0) + "\n",
+);
+process.exitCode = report.pass ? 0 : 1;
