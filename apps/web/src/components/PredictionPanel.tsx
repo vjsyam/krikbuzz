@@ -108,7 +108,7 @@ export function PredictionPanel({
           type="button"
           disabled={submitting || !match || nextPredictableOver > (match?.oversLimit ?? 20)}
           onClick={handleSubmit}
-          className="mt-3 h-10 w-full rounded-md bg-[var(--kb-accent)] text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[var(--kb-accent)]"
+          className="mt-3 h-10 w-full rounded-md bg-[var(--kb-accent)] text-xs font-medium text-[var(--kb-accent-fg)] hover:opacity-90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[var(--kb-accent)]"
         >
           {submitting
             ? "Submitting..."

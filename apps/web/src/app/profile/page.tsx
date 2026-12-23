@@ -49,7 +49,7 @@ export default function ProfilePage() {
               <p className="text-xs text-[var(--kb-muted)]">You are not signed in.</p>
               <Link
                 href="/login"
-                className="mt-3 inline-flex h-9 items-center rounded-md bg-[var(--kb-accent)] px-4 text-xs font-semibold text-white"
+                className="mt-3 inline-flex h-9 items-center rounded-md bg-[var(--kb-accent)] px-4 text-xs font-semibold text-[var(--kb-accent-fg)]"
               >
                 Sign in
               </Link>

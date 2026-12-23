@@ -3,28 +3,28 @@
 @tailwind utilities;
 
 :root {
-  --kb-bg: #f7f8fa;
+  --kb-bg: #f5f5f3;
   --kb-surface: #ffffff;
-  --kb-elevated: #f1f5f9;
-  --kb-accent: #087f5b;
-  --kb-accent-hover: #06694b;
-  --kb-text: #111827;
-  --kb-muted: #64748b;
-  --kb-border: #e2e8f0;
-  --kb-danger: #dc2626;
+  --kb-elevated: #efefec;
+  --kb-accent: #141413;
+  --kb-accent-fg: #ffffff;
+  --kb-text: #141413;
+  --kb-muted: #666660;
+  --kb-border: #e3e3de;
+  --kb-danger: #b91c1c;
   color-scheme: light;
 }
 
 .dark {
-  --kb-bg: #101418;
-  --kb-surface: #181d23;
-  --kb-elevated: #20262d;
-  --kb-accent: #10b981;
-  --kb-accent-hover: #34d399;
-  --kb-text: #f1f5f9;
-  --kb-muted: #94a3b8;
-  --kb-border: #303842;
-  --kb-danger: #ef4444;
+  --kb-bg: #111110;
+  --kb-surface: #191918;
+  --kb-elevated: #232321;
+  --kb-accent: #f4f4f1;
+  --kb-accent-fg: #141413;
+  --kb-text: #f4f4f1;
+  --kb-muted: #92928b;
+  --kb-border: #2e2e2b;
+  --kb-danger: #dc2626;
   color-scheme: dark;
 }
 

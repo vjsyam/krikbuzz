@@ -136,7 +136,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md bg-[var(--kb-accent)] px-3 py-1 text-xs font-medium text-white shadow"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md bg-[var(--kb-accent)] px-3 py-1 text-xs font-medium text-[var(--kb-accent-fg)] shadow"
         >
           <ArrowDown className="h-3 w-3" />
           New messages
@@ -168,7 +168,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
             type="submit"
             disabled={sending}
             aria-label="Send message"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--kb-accent)] text-white hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--kb-accent)] text-[var(--kb-accent-fg)] hover:opacity-90 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
           </button>

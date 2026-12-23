@@ -94,7 +94,7 @@ export default function AdminPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void trigger("start")}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--kb-accent)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--kb-accent)] px-4 text-xs font-semibold text-[var(--kb-accent-fg)] disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   Start simulator

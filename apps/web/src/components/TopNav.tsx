@@ -28,7 +28,7 @@ export function TopNav() {
             href="/"
             className="flex items-center gap-2 shrink-0 focus:outline-none focus:ring-2 focus:ring-[var(--kb-accent)] rounded"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--kb-accent)] text-xs font-extrabold text-white">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--kb-accent)] text-xs font-extrabold text-[var(--kb-accent-fg)]">
               K
             </span>
             <span className="text-sm font-semibold tracking-tight text-[var(--kb-text)] sm:text-base">
@@ -69,7 +69,7 @@ export function TopNav() {
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(pathname || "/")}`}
-              className="inline-flex h-9 items-center rounded-md bg-[var(--kb-accent)] px-3 text-xs font-semibold text-white hover:opacity-90"
+              className="inline-flex h-9 items-center rounded-md bg-[var(--kb-accent)] px-3 text-xs font-semibold text-[var(--kb-accent-fg)] hover:opacity-90"
             >
               Sign in
             </Link>

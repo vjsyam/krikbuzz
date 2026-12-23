@@ -24,7 +24,7 @@ function ballBadge(ball: BallDTO): { label: string; className: string } {
   if (ball.runs === 6) {
     return {
       label: "6",
-      className: "bg-[var(--kb-accent)] text-white border-[var(--kb-accent)]",
+      className: "bg-[var(--kb-accent)] text-[var(--kb-accent-fg)] border-[var(--kb-accent)]",
     };
   }
   if (ball.runs === 4) {
