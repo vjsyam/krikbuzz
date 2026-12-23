@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { PrismaClient, type PlayerRole } from "@prisma/client";
+import { PrismaClient, type PlayerRole } from "../generated/client/index.js";
 import argon2 from "argon2";
 
 const prisma = new PrismaClient();
