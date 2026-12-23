@@ -5,6 +5,23 @@ import { redis } from "../lib/redis.js";
 
 export const healthRouter = Router();
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Health check timeout")), ms);
+    timer.unref();
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
  * Exact API contract: GET /api/health -> {"status":"ok"}
  */
@@ -14,21 +31,26 @@ healthRouter.get("/health", (_req, res) => {
 
 /**
  * Separate readiness endpoint checking PostgreSQL and Redis connectivity.
+ * Uses bounded timeouts so a down dependency returns 503 promptly instead of hanging.
  */
 healthRouter.get("/ready", async (_req, res) => {
   let dbOk = false;
   let redisOk = false;
 
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await withTimeout(prisma.$queryRaw`SELECT 1`, 1500);
     dbOk = true;
   } catch {
     dbOk = false;
   }
 
   try {
-    const pong = await redis.ping();
-    redisOk = pong === "PONG";
+    if (redis.status === "ready") {
+      const pong = await withTimeout(redis.ping(), 1500);
+      redisOk = pong === "PONG";
+    } else {
+      redisOk = false;
+    }
   } catch {
     redisOk = false;
   }
