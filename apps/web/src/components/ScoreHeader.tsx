@@ -16,7 +16,7 @@ interface ScoreHeaderProps {
   onSimulate: (action: "start" | "stop" | "step") => void;
 }
 
-function StatusBadge({
+function StatusIndicator({
   status,
   attempt,
 }: {
@@ -26,18 +26,18 @@ function StatusBadge({
   if (status === "live") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626] dark:text-red-400"
         aria-live="polite"
       >
-        <span className="h-2 w-2 rounded-full bg-emerald-400 animate-live-dot" />
-        Live
+        <span className="h-2 w-2 rounded-full bg-[#DC2626] animate-live-dot" />
+        LIVE
       </span>
     );
   }
   if (status === "reconnecting" || status === "connecting") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-400"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400"
         aria-live="polite"
       >
         <RefreshCw className="h-3 w-3 animate-spin" />
@@ -48,7 +48,7 @@ function StatusBadge({
   if (status === "offline") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--kb-border)] bg-[var(--kb-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--kb-muted)]"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--kb-muted)]"
         aria-live="polite"
       >
         <WifiOff className="h-3 w-3" />
@@ -58,11 +58,11 @@ function StatusBadge({
   }
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-400"
+      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--kb-danger)]"
       aria-live="polite"
     >
       <AlertTriangle className="h-3 w-3" />
-      Connection Error
+      Connection error
     </span>
   );
 }
@@ -75,18 +75,23 @@ export function ScoreHeader({
   simBusy,
   onSimulate,
 }: ScoreHeaderProps) {
-  const battingTeam = match ? (match.currentInnings === 1 ? match.teamA : match.teamB) : "Simulated Demo";
+  const battingTeam = match ? (match.currentInnings === 1 ? match.teamA : match.teamB) : "—";
+  const bowlingTeam = match ? (match.currentInnings === 1 ? match.teamB : match.teamA) : "—";
 
   return (
-    <header className="border-b border-[var(--kb-border)] bg-[var(--kb-bg)]">
-      <div className="mx-auto max-w-[1440px] px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <h1 className="text-sm font-semibold text-[var(--kb-text)] sm:text-base truncate">
-              {match ? match.title : "Demo Match Centre"}
-            </h1>
-            <StatusBadge status={wsStatus} attempt={reconnectingAttempt} />
-            <span className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--kb-muted)]">
+    <header className="border-b border-[var(--kb-border)] bg-[var(--kb-surface)]">
+      <div className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6">
+        {/* Top context line */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--kb-border)]">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[var(--kb-muted)]">
+            <StatusIndicator status={wsStatus} attempt={reconnectingAttempt} />
+            <span className="text-[var(--kb-border)]">|</span>
+            <span className="font-medium text-[var(--kb-text)]">
+              {match ? match.title : "Loading match..."}
+            </span>
+            <span className="hidden sm:inline text-[var(--kb-border)]">·</span>
+            <span className="hidden sm:inline">{match?.venue ?? ""}</span>
+            <span className="rounded bg-[var(--kb-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--kb-muted)]">
               Simulated demo
             </span>
           </div>
@@ -94,13 +99,12 @@ export function ScoreHeader({
           <div className="flex items-center gap-2">
             <PushToggle matchId={match?.id ?? "demo"} />
             {user?.role === "ADMIN" && (
-              <div className="hidden sm:flex items-center gap-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-surface)] p-0.5">
+              <div className="flex items-center gap-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] p-0.5">
                 <button
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulate("step")}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[var(--kb-text)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
-                  title="Bowl one ball"
+                  className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-[var(--kb-text)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
                 >
                   <StepForward className="h-3.5 w-3.5 text-[var(--kb-accent)]" />
                   Step
@@ -109,8 +113,7 @@ export function ScoreHeader({
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulate("start")}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[var(--kb-accent)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
-                  title="Start simulator"
+                  className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-[var(--kb-accent)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   Start
@@ -119,8 +122,7 @@ export function ScoreHeader({
                   type="button"
                   disabled={simBusy}
                   onClick={() => onSimulate("stop")}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[var(--kb-danger)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
-                  title="Stop simulator"
+                  className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-[var(--kb-danger)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
                 >
                   <Square className="h-3 w-3" />
                   Stop
@@ -130,46 +132,57 @@ export function ScoreHeader({
           </div>
         </div>
 
-        {/* Hero live scoreboard strip */}
+        {/* Dominant editorial score strip */}
         <div
-          className="mt-2.5 flex flex-wrap items-baseline justify-between gap-4 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] px-4 py-3"
+          className="mt-3 flex flex-wrap items-center justify-between gap-6"
           aria-live="polite"
         >
           <div className="flex flex-wrap items-baseline gap-4">
-            <span className="text-xs font-semibold text-[var(--kb-accent)]">{battingTeam}</span>
-            <span className="text-3xl font-bold tracking-tight text-[var(--kb-text)] tabular-nums sm:text-4xl">
-              {match ? `${match.totalRuns}/${match.totalWickets}` : "—/—"}
-            </span>
-            <span className="text-sm font-medium text-[var(--kb-muted)] tabular-nums">
-              {match ? `${match.overs} ov` : "0.0 ov"}
-            </span>
+            <div>
+              <p className="text-xs font-medium text-[var(--kb-muted)]">
+                {battingTeam} <span className="font-normal">vs {bowlingTeam}</span>
+              </p>
+              <div className="mt-0.5 flex items-baseline gap-3">
+                <span className="text-4xl font-semibold tracking-tight text-[var(--kb-text)] tabular-nums sm:text-5xl">
+                  {match ? `${match.totalRuns}/${match.totalWickets}` : "—/—"}
+                </span>
+                <span className="text-lg font-normal text-[var(--kb-muted)] tabular-nums">
+                  ({match ? match.overs : "0.0"})
+                </span>
+              </div>
+            </div>
+
             {match?.target !== null && match?.target !== undefined && (
-              <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-400 tabular-nums">
-                Target {match.target}
-              </span>
+              <div className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-1.5">
+                <p className="text-[11px] text-[var(--kb-muted)]">Target</p>
+                <p className="text-base font-semibold tabular-nums text-[var(--kb-text)]">
+                  {match.target}
+                </p>
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-5 text-xs sm:text-sm">
-            <div>
-              <span className="text-[var(--kb-muted)]">CRR </span>
-              <span className="font-semibold text-[var(--kb-text)] tabular-nums">
+          {/* Right-aligned structured match metrics */}
+          <dl className="flex items-center divide-x divide-[var(--kb-border)] text-sm">
+            <div className="pr-5">
+              <dt className="text-[11px] text-[var(--kb-muted)]">Run rate</dt>
+              <dd className="text-lg font-semibold tabular-nums text-[var(--kb-text)]">
                 {match ? match.runRate.toFixed(2) : "0.00"}
-              </span>
+              </dd>
             </div>
-            <div>
-              <span className="text-[var(--kb-muted)]">Innings </span>
-              <span className="font-semibold text-[var(--kb-text)] tabular-nums">
+            <div className="px-5">
+              <dt className="text-[11px] text-[var(--kb-muted)]">Innings</dt>
+              <dd className="text-lg font-semibold tabular-nums text-[var(--kb-text)]">
                 {match ? match.currentInnings : 1}
-              </span>
+              </dd>
             </div>
-            <div>
-              <span className="text-[var(--kb-muted)]">Seq </span>
-              <span className="font-semibold text-[var(--kb-accent)] tabular-nums">
-                {match ? Math.max(0, match.nextSeq - 1) : 0}
-              </span>
+            <div className="pl-5">
+              <dt className="text-[11px] text-[var(--kb-muted)]">Sequence</dt>
+              <dd className="text-lg font-semibold tabular-nums text-[var(--kb-accent)]">
+                #{match ? Math.max(0, match.nextSeq - 1) : 0}
+              </dd>
             </div>
-          </div>
+          </dl>
         </div>
       </div>
     </header>

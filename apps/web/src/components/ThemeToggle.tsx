@@ -6,11 +6,11 @@ import { Moon, Sun } from "lucide-react";
 const THEME_KEY = "krikbuzz:theme";
 
 export function ThemeToggle() {
-  const [dark, setDark] = useState(true);
+  const [dark, setDark] = useState(false);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(THEME_KEY);
-    const isDark = saved ? saved === "dark" : document.documentElement.classList.contains("dark");
+    const isDark = saved === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
   }, []);

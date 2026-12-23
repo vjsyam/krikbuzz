@@ -9,13 +9,13 @@ import type {
   MatchDTO,
 } from "@krikbuzz/shared";
 import { apiFetch, ApiError } from "@/lib/api";
-import { loadOfflineSnapshot, saveOfflineSnapshot } from "@/lib/offlineCache";
+import { loadOfflineSnapshotAsync, saveOfflineSnapshot } from "@/lib/offlineCache";
 import { useMatchSocket } from "@/hooks/useMatchSocket";
 import { useMatchStore } from "@/store/useMatchStore";
-import { ScoreHeader } from "@/components/ScoreHeader";
 import { TopNav } from "@/components/TopNav";
-import { ScorecardTable } from "@/components/ScorecardTable";
+import { ScoreHeader } from "@/components/ScoreHeader";
 import { BallTimeline } from "@/components/BallTimeline";
+import { ScorecardTable } from "@/components/ScorecardTable";
 import { AnalyticsCharts } from "@/components/AnalyticsCharts";
 import { PredictionPanel } from "@/components/PredictionPanel";
 import { ChatPanel } from "@/components/ChatPanel";
@@ -25,6 +25,9 @@ import { AuthDialog } from "@/components/AuthDialog";
 import { OfflineBanner } from "@/components/OfflineBanner";
 
 const MATCH_ID = "demo";
+
+type MainTab = "commentary" | "scorecard" | "analytics" | "summary";
+type SideTab = "predict" | "chat" | "ask";
 
 export default function MatchCentrePage() {
   const {
@@ -46,23 +49,22 @@ export default function MatchCentrePage() {
     setSummaries,
   } = useMatchStore();
 
+  const [mainTab, setMainTab] = useState<MainTab>("commentary");
+  const [sideTab, setSideTab] = useState<SideTab>("predict");
   const [authOpen, setAuthOpen] = useState(false);
   const [simBusy, setSimBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
 
-  // Register Service Worker for offline PWA (B2) & Web Push (B1)
   useEffect(() => {
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
   }, []);
 
-  // Initial hydration from REST API (with offline snapshot fallback)
   useEffect(() => {
     let cancelled = false;
-
     const hydrate = async () => {
       try {
         const [matchRes, ballsRes, lbRes, chatRes, sumRes] = await Promise.all([
@@ -82,7 +84,7 @@ export default function MatchCentrePage() {
         setCachedAt(null);
       } catch (err) {
         if (cancelled) return;
-        const cached = loadOfflineSnapshot(MATCH_ID);
+        const cached = await loadOfflineSnapshotAsync(MATCH_ID);
         if (cached) {
           setMatch(cached.match);
           setBalls(cached.balls);
@@ -91,24 +93,22 @@ export default function MatchCentrePage() {
           setLoadError(
             err instanceof ApiError
               ? err.message
-              : "Could not reach Krikbuzz Live API. Start the backend server or check your connection."
+              : "Could not reach Krikbuzz Live API. Check your connection."
           );
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
-
     void hydrate();
     return () => {
       cancelled = true;
     };
   }, [setBalls, setChatMessages, setLeaderboard, setMatch, setSummaries]);
 
-  // Persist scorecard snapshot for offline PWA viewing (B2)
   useEffect(() => {
     if (match && balls.length > 0) {
-      saveOfflineSnapshot(MATCH_ID, {
+      void saveOfflineSnapshot(MATCH_ID, {
         match,
         balls,
         savedAt: new Date().toISOString(),
@@ -116,7 +116,6 @@ export default function MatchCentrePage() {
     }
   }, [match, balls]);
 
-  // Connect live WebSocket stream with ordered replay-before-live
   useMatchSocket(MATCH_ID);
 
   const handleSimulate = async (action: "start" | "stop" | "step") => {
@@ -128,10 +127,7 @@ export default function MatchCentrePage() {
     try {
       await apiFetch(
         `/api/matches/${MATCH_ID}/simulate`,
-        {
-          method: "POST",
-          body: JSON.stringify({ action, intervalMs: 2000 }),
-        },
+        { method: "POST", body: JSON.stringify({ action, intervalMs: 2000 }) },
         token
       );
     } catch (err) {
@@ -141,11 +137,17 @@ export default function MatchCentrePage() {
     }
   };
 
+  const tabBtn = (active: boolean) =>
+    `relative px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 ${
+      active
+        ? "text-[var(--kb-accent)] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-[var(--kb-accent)]"
+        : "text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
+    }`;
+
   return (
     <div className="min-h-screen flex flex-col bg-[var(--kb-bg)]">
       {(wsStatus === "offline" || cachedAt) && <OfflineBanner savedAt={cachedAt} />}
       <TopNav />
-
       <ScoreHeader
         match={match}
         wsStatus={wsStatus}
@@ -157,10 +159,28 @@ export default function MatchCentrePage() {
         onSimulate={(action) => void handleSimulate(action)}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+      {/* Clean horizontal match tab bar */}
+      <div className="border-b border-[var(--kb-border)] bg-[var(--kb-surface)]">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-1 overflow-x-auto px-4 sm:px-6" role="tablist" aria-label="Match sections">
+          <button type="button" role="tab" aria-selected={mainTab === "commentary"} onClick={() => setMainTab("commentary")} className={tabBtn(mainTab === "commentary")}>
+            Commentary
+          </button>
+          <button type="button" role="tab" aria-selected={mainTab === "scorecard"} onClick={() => setMainTab("scorecard")} className={tabBtn(mainTab === "scorecard")}>
+            Scorecard
+          </button>
+          <button type="button" role="tab" aria-selected={mainTab === "analytics"} onClick={() => setMainTab("analytics")} className={tabBtn(mainTab === "analytics")}>
+            Analytics
+          </button>
+          <button type="button" role="tab" aria-selected={mainTab === "summary"} onClick={() => setMainTab("summary")} className={tabBtn(mainTab === "summary")}>
+            Innings summary
+          </button>
+        </div>
+      </div>
+
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6">
         {(loadError || lastError) && (
           <div
-            className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+            className="mb-4 rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-4 py-2.5 text-xs text-[var(--kb-danger)]"
             role="alert"
           >
             {loadError || lastError}
@@ -169,52 +189,97 @@ export default function MatchCentrePage() {
 
         {loading ? (
           <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 space-y-5">
-              <div className="h-72 animate-pulse rounded-xl border border-stadium-border bg-stadium-surface" />
-              <div className="h-64 animate-pulse rounded-xl border border-stadium-border bg-stadium-surface" />
-            </div>
-            <div className="lg:col-span-4 space-y-5">
-              <div className="h-64 animate-pulse rounded-xl border border-stadium-border bg-stadium-surface" />
-              <div className="h-80 animate-pulse rounded-xl border border-stadium-border bg-stadium-surface" />
-            </div>
+            <div className="lg:col-span-8 h-[480px] animate-pulse rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)]" />
+            <div className="lg:col-span-4 h-[480px] animate-pulse rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)]" />
           </div>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 space-y-5">
-              <BallTimeline balls={balls} />
-              <ScorecardTable balls={balls} />
-              <AnalyticsCharts balls={balls} />
-              <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid gap-5 lg:grid-cols-12 items-start">
+            {/* Primary 68% column */}
+            <div className="lg:col-span-8">
+              {mainTab === "commentary" && <BallTimeline balls={balls} />}
+              {mainTab === "scorecard" && <ScorecardTable balls={balls} />}
+              {mainTab === "analytics" && <AnalyticsCharts balls={balls} />}
+              {mainTab === "summary" && <InningsSummaryCard summaries={summaries} />}
+            </div>
+
+            {/* Secondary 32% tabbed interaction rail */}
+            <aside className="lg:col-span-4 space-y-3">
+              <div
+                className="grid grid-cols-3 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-1 text-xs font-medium"
+                role="tablist"
+                aria-label="Interaction panel"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === "predict"}
+                  onClick={() => setSideTab("predict")}
+                  className={`rounded-md py-2 transition-colors ${
+                    sideTab === "predict"
+                      ? "bg-[var(--kb-elevated)] text-[var(--kb-text)]"
+                      : "text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
+                  }`}
+                >
+                  Predict
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === "chat"}
+                  onClick={() => setSideTab("chat")}
+                  className={`rounded-md py-2 transition-colors ${
+                    sideTab === "chat"
+                      ? "bg-[var(--kb-elevated)] text-[var(--kb-text)]"
+                      : "text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
+                  }`}
+                >
+                  Chat
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === "ask"}
+                  onClick={() => setSideTab("ask")}
+                  className={`rounded-md py-2 transition-colors ${
+                    sideTab === "ask"
+                      ? "bg-[var(--kb-elevated)] text-[var(--kb-text)]"
+                      : "text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
+                  }`}
+                >
+                  Ask Match
+                </button>
+              </div>
+
+              {sideTab === "predict" && (
+                <PredictionPanel
+                  match={match}
+                  token={token}
+                  leaderboard={leaderboard}
+                  onRequireAuth={() => setAuthOpen(true)}
+                />
+              )}
+              {sideTab === "chat" && (
+                <ChatPanel
+                  matchId={MATCH_ID}
+                  token={token}
+                  messages={chatMessages}
+                  onRequireAuth={() => setAuthOpen(true)}
+                />
+              )}
+              {sideTab === "ask" && (
                 <AskMatchPanel
                   matchId={MATCH_ID}
                   token={token}
                   onRequireAuth={() => setAuthOpen(true)}
                 />
-                <InningsSummaryCard summaries={summaries} />
-              </div>
-            </div>
-
-            <aside className="lg:col-span-4 space-y-5">
-              <PredictionPanel
-                match={match}
-                token={token}
-                leaderboard={leaderboard}
-                onRequireAuth={() => setAuthOpen(true)}
-              />
-              <ChatPanel
-                matchId={MATCH_ID}
-                token={token}
-                messages={chatMessages}
-                onRequireAuth={() => setAuthOpen(true)}
-              />
+              )}
             </aside>
           </div>
         )}
       </main>
 
-      <footer className="border-t border-stadium-border px-4 py-4 text-center text-xs text-stadium-muted">
-        Krikbuzz Live · PostgreSQL source of truth · Redis Pub/Sub multi-instance fan-out ·
-        Transactional outbox
+      <footer className="border-t border-[var(--kb-border)] bg-[var(--kb-surface)] px-4 py-3 text-center text-xs text-[var(--kb-muted)]">
+        Krikbuzz Live · Simulated demo match · PostgreSQL + Redis Pub/Sub + Native WebSockets
       </footer>
 
       <AuthDialog
