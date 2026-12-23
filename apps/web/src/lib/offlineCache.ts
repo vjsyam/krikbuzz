@@ -1,9 +1,9 @@
 import type { BallDTO, MatchDTO } from "@krikbuzz/shared";
 
-const DB_NAME = "krikbuzz-offline-db";
+const DB_NAME = "krikbuzz-offline-db-full";
 const DB_VERSION = 1;
 const STORE_NAME = "snapshots";
-const FALLBACK_PREFIX = "krikbuzz:offline:v1:";
+const FALLBACK_PREFIX = "krikbuzz:offline:v2:";
 
 export interface OfflineMatchSnapshot {
   match: MatchDTO;
@@ -32,10 +32,10 @@ function openDb(): Promise<IDBDatabase> {
  */
 export async function saveOfflineSnapshot(
   matchId: string,
-  snapshot: Omit<OfflineMatchSnapshot, "cursor">
+  snapshot: Omit<OfflineMatchSnapshot, "cursor">,
 ): Promise<void> {
   if (typeof window === "undefined") return;
-  const trimmedBalls = snapshot.balls.slice(-120);
+  const trimmedBalls = snapshot.balls;
   const cursor = trimmedBalls.length > 0 ? trimmedBalls[trimmedBalls.length - 1]!.seq : 0;
   const record: OfflineMatchSnapshot = {
     match: snapshot.match,
@@ -77,9 +77,7 @@ export function loadOfflineSnapshot(matchId: string): OfflineMatchSnapshot | nul
   }
 }
 
-export async function loadOfflineSnapshotAsync(
-  matchId: string
-): Promise<OfflineMatchSnapshot | null> {
+export async function loadOfflineSnapshotAsync(matchId: string): Promise<OfflineMatchSnapshot | null> {
   if (typeof window === "undefined") return null;
   try {
     if ("indexedDB" in window) {
