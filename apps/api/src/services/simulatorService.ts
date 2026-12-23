@@ -2,10 +2,26 @@ import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
 import { recordBall } from "./matchService.js";
 import { flushOutboxBatch } from "./outboxService.js";
+import { sendWicketPushNotifications } from "./pushService.js";
 
 export async function simulateSingleBall(matchId: string, scheduled = false) {
   const result = await recordBall({ matchId, scheduled });
-  if (result) void flushOutboxBatch();
+  if (result) {
+    void flushOutboxBatch();
+    if (result.ball.isWicket) {
+      void sendWicketPushNotifications({
+        matchId,
+        seq: result.ball.seq,
+        title: `SIMULATED · Wicket! ${result.ball.totalRuns}/${result.ball.totalWickets}`,
+        body: `${result.ball.batter} out at ${result.ball.overs} overs. Open the match for details.`,
+      }).catch((err) => {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err), matchId, seq: result.ball.seq },
+          "Immediate wicket push dispatch failed",
+        );
+      });
+    }
+  }
   return result;
 }
 
