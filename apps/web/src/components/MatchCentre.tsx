@@ -204,7 +204,7 @@ export default function MatchCentrePage({ matchId }: { matchId: string }) {
     try {
       await apiFetch(
         `/api/matches/${matchId}/simulate`,
-        { method: "POST", body: JSON.stringify({ action, intervalMs: 2000 }) },
+        { method: "POST", body: JSON.stringify({ action, intervalMs: 2800 }) },
         token,
       );
       setLoadError(null);

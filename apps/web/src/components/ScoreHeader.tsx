@@ -123,8 +123,7 @@ export function ScoreHeader({
                 </button>
                 <button
                   type="button"
-                  disabled={simBusy || match.id === "demo"}
-                  title={match.id === "demo" ? "The demo runs continuously" : undefined}
+                  disabled={simBusy}
                   onClick={() => onSimulate("stop")}
                   className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-[var(--kb-danger)] hover:bg-[var(--kb-elevated)] disabled:opacity-50"
                 >

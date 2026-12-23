@@ -48,6 +48,55 @@ function ballBadge(ball: BallDTO): { label: string; className: string } {
   };
 }
 
+function describeBall(ball: BallDTO): string {
+  const score = `${ball.totalRuns}/${ball.totalWickets} (${ball.overs} ov)`;
+  const v = ball.seq % 3;
+  if (ball.isWicket) {
+    const how = ball.wicketType ?? "out";
+    return v === 0
+      ? `${ball.bowler} dismisses ${ball.batter} (${how}). Score: ${score}.`
+      : v === 1
+        ? `Wicket — ${ball.batter} is ${how} off ${ball.bowler}. Now ${score}.`
+        : `${ball.batter} departs (${how}, bowled ${ball.bowler}) at ${score}.`;
+  }
+  if (ball.extraType === "WIDE") {
+    return v === 0
+      ? `Wide from ${ball.bowler} to ${ball.batter}; ${ball.extras} extra added. Score: ${score}.`
+      : `${ball.bowler} strays wide to ${ball.batter}, conceding ${ball.extras} extra. Now ${score}.`;
+  }
+  if (ball.extraType === "NO_BALL") {
+    const runPart = ball.runs > 0 ? ` with ${ball.runs} off the bat` : "";
+    return `No-ball from ${ball.bowler} to ${ball.batter}${runPart}; free hit to follow. Score: ${score}.`;
+  }
+  if (ball.extraType === "BYE" || ball.extraType === "LEG_BYE") {
+    const label = ball.extraType === "BYE" ? "bye" : "leg bye";
+    return `${ball.extras} ${label}${ball.extras === 1 ? "" : "s"} off ${ball.bowler} to ${ball.batter}. Score: ${score}.`;
+  }
+  if (ball.runs === 6) {
+    return v === 0
+      ? `Six — ${ball.batter} takes ${ball.bowler} over the boundary. Score: ${score}.`
+      : `${ball.batter} sends ${ball.bowler} for six runs. Now ${score}.`;
+  }
+  if (ball.runs === 4) {
+    return v === 0
+      ? `Four — ${ball.batter} scores a boundary off ${ball.bowler}. Score: ${score}.`
+      : `${ball.batter} gets four runs off ${ball.bowler}. Now ${score}.`;
+  }
+  if (ball.runs === 0) {
+    return v === 0
+      ? `Dot ball — ${ball.bowler} holds ${ball.batter} scoreless. ${score}.`
+      : v === 1
+        ? `No run from ${ball.batter} off ${ball.bowler}. Still ${score}.`
+        : `${ball.bowler} concedes no runs to ${ball.batter}. ${score}.`;
+  }
+  const unit = ball.runs === 1 ? "single" : `${ball.runs} runs`;
+  return v === 0
+    ? `${ball.batter} takes a ${unit === "single" ? "single" : `${ball.runs}`} off ${ball.bowler}. Score: ${score}.`
+    : v === 1
+      ? `${ball.bowler} to ${ball.batter}, ${unit} taken. Now ${score}.`
+      : `${ball.batter} adds ${ball.runs} run${ball.runs === 1 ? "" : "s"} off ${ball.bowler}. ${score}.`;
+}
+
 export function BallTimeline({ balls, ai }: { balls: BallDTO[]; ai?: boolean }) {
   const [filter, setFilter] = useState("All");
   const recent = balls
@@ -143,13 +192,10 @@ export function BallTimeline({ balls, ai }: { balls: BallDTO[]; ai?: boolean }) 
                     </div>
 
                     <p className="mt-1 text-xs leading-relaxed text-[var(--kb-muted)]">
-                      {ai && !ball.commentary && <span>Delivery data · </span>}
-                      {ball.commentary ??
-                        `${ball.runs + ball.extras} run${ball.runs + ball.extras === 1 ? "" : "s"}${
-                          ball.extraType !== "NONE"
-                            ? ` (${ball.extraType.toLowerCase().replace("_", " ")})`
-                            : ""
-                        }`}
+                      {ball.commentary ?? describeBall(ball)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[var(--kb-muted)]/75">
+                      {ball.commentary ? "AI commentary" : ai === false ? "Ball summary" : "Factual summary"}
                     </p>
                   </div>
                 </div>
