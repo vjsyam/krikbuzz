@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { PushSubscriptionSchema } from "@krikbuzz/shared";
 import { env } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
@@ -6,6 +7,11 @@ import { optionalAuth } from "../middleware/auth.js";
 import { isPushConfigured } from "../services/pushService.js";
 
 export const pushRouter = Router();
+
+const UnsubscribeSchema = z.object({
+  matchId: z.string().min(1).max(100),
+  endpoint: z.string().url(),
+});
 
 pushRouter.get("/push/public-key", (_req, res) => {
   res.status(200).json({
@@ -38,6 +44,21 @@ pushRouter.post("/push/subscribe", optionalAuth, async (req, res, next) => {
       },
     });
     res.status(201).json({ subscribed: true, id: saved.id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+pushRouter.delete("/push/unsubscribe", optionalAuth, async (req, res, next) => {
+  try {
+    const input = UnsubscribeSchema.parse(req.body);
+    await prisma.pushSubscription.deleteMany({
+      where: {
+        matchId: input.matchId,
+        endpoint: input.endpoint,
+      },
+    });
+    res.status(200).json({ subscribed: false });
   } catch (err) {
     next(err);
   }

@@ -50,6 +50,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
+      tag: data.matchId && data.seq ? `wicket-${data.matchId}-${data.seq}` : undefined,
+      renotify: false,
       icon: "/icon.svg",
       badge: "/icon.svg",
       data: { url: data.url || "/" },

@@ -24,17 +24,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile=false
 
-      - name: Generate Prisma client
-        run: pnpm --filter @krikbuzz/api db:generate
+      - name: Build & test core packages (v2 normalized database schema)
+        run: |
+          pnpm --filter @krikbuzz/database generate
+          pnpm --filter @krikbuzz/cricket-engine build
+          pnpm --filter @krikbuzz/shared build
+          pnpm --filter @krikbuzz/database build
+          pnpm --filter @krikbuzz/simulator build
+          pnpm --filter @krikbuzz/worker build
+          pnpm --filter @krikbuzz/cricket-engine test
+          pnpm --filter @krikbuzz/shared test
 
-      - name: Build shared package
-        run: pnpm --filter @krikbuzz/shared build
+      - name: Typecheck & build Next.js frontend
+        run: |
+          pnpm --filter @krikbuzz/web typecheck
+          pnpm --filter @krikbuzz/web build
 
-      - name: Typecheck & lint
-        run: pnpm run typecheck
-
-      - name: Run unit & API tests
-        run: pnpm run test
-
-      - name: Build API and Web
-        run: pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/web build
+      - name: Typecheck, test & build API service
+        run: |
+          pnpm --filter @krikbuzz/api db:generate
+          pnpm --filter @krikbuzz/api typecheck
+          pnpm --filter @krikbuzz/api test
+          pnpm --filter @krikbuzz/api build

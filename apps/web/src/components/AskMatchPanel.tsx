@@ -121,8 +121,9 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     recognition.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript?.trim();
       if (transcript) {
+        // Place transcript in editable input so user confirms before sending
         setQuestion(transcript);
-        void askQuestion(transcript);
+        setError(null);
       }
     };
     recognition.onerror = () => {
