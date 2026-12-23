@@ -3,6 +3,7 @@ import { logger } from "../lib/logger.js";
 import { CircuitBreaker } from "../ai/resilience.js";
 import type {
   CricketCategory,
+  DiscoveredSeries,
   NormalizedMatchStatus,
   NormalizedMatchSummary,
   NormalizedProviderResult,
@@ -11,6 +12,7 @@ import type {
 
 const CACHE_TTL_LIVE_MS = 15_000;
 const CACHE_TTL_LIST_MS = 60_000;
+const CACHE_TTL_SERIES_MS = 15 * 60_000;
 
 interface CacheEntry<T> {
   value: T;
@@ -58,10 +60,6 @@ function parseInningsScore(
   return { runs, wickets: Number.isFinite(wickets) ? wickets : 0, overs };
 }
 
-/**
- * Normalizes Cricbuzz RapidAPI nested `typeMatches -> seriesMatches -> matches` payload.
- * Never fabricates matches or scores.
- */
 export function normalizeCricbuzzMatchList(
   payload: unknown,
   fetchedAt: string
@@ -132,6 +130,47 @@ export function normalizeCricbuzzMatchList(
   return results;
 }
 
+/**
+ * Dynamically extracts Indian Premier League series from Cricbuzz `series/v1/league` payload.
+ * Explicitly excludes Women's Premier League (WPL) and unrelated franchise leagues.
+ */
+export function extractIplSeriesFromCricbuzz(payload: unknown): DiscoveredSeries[] {
+  const found: DiscoveredSeries[] = [];
+  if (!payload || typeof payload !== "object") return found;
+
+  const list = (payload as { seriesMapProto?: Array<{ series?: Array<Record<string, unknown>> }> })
+    .seriesMapProto;
+  if (!Array.isArray(list)) return found;
+
+  for (const monthGroup of list) {
+    if (!Array.isArray(monthGroup.series)) continue;
+    for (const s of monthGroup.series) {
+      const name = String(s.name ?? "");
+      const lower = name.toLowerCase();
+      const isIpl =
+        (lower.includes("indian premier league") || /\bipl\b/i.test(name)) &&
+        !lower.includes("women") &&
+        !lower.includes("wpl");
+      if (!isIpl || s.id === undefined) continue;
+
+      const yearMatch = name.match(/\b(20\d{2})\b/);
+      const startMs = s.startDt ? Number(s.startDt) : Number.NaN;
+      const endMs = s.endDt ? Number(s.endDt) : Number.NaN;
+
+      found.push({
+        seriesId: String(s.id),
+        name,
+        season: yearMatch?.[1] ?? null,
+        startDateIso: Number.isFinite(startMs) ? new Date(startMs).toISOString() : null,
+        endDateIso: Number.isFinite(endMs) ? new Date(endMs).toISOString() : null,
+        source: "cricbuzz",
+      });
+    }
+  }
+
+  return found;
+}
+
 export class CricbuzzProvider {
   public getCapabilities(): ProviderCapabilities {
     const configured = Boolean(env.CRICKET_API_ENABLED && env.CRICBUZZ_API_KEY.trim());
@@ -144,13 +183,13 @@ export class CricbuzzProvider {
       squads: configured,
       playingXI: configured,
       fixtures: configured,
-      standings: false,
+      standings: configured,
       reliablePredictionLocking: false,
       wicketDetection: configured,
       providerPushEvents: false,
       reason: configured
         ? undefined
-        : "CRICBUZZ_API_KEY is not configured. Set it in server environment to enable live real-world matches.",
+        : "CRICBUZZ_API_KEY is not configured. Set it in .env / hosting env to enable live real-world matches and dynamic IPL discovery.",
     };
   }
 
@@ -193,10 +232,12 @@ export class CricbuzzProvider {
     }
   }
 
-  private async fetchMatches(
+  private async safeCall<T>(
     path: string,
-    ttlMs: number
-  ): Promise<NormalizedProviderResult<NormalizedMatchSummary[]>> {
+    ttlMs: number,
+    transform: (raw: unknown) => T,
+    emptyValue: T
+  ): Promise<NormalizedProviderResult<T>> {
     const fetchedAt = new Date().toISOString();
     if (!env.CRICKET_API_ENABLED || !env.CRICBUZZ_API_KEY.trim()) {
       return {
@@ -206,7 +247,7 @@ export class CricbuzzProvider {
         stale: false,
         fetchedAt,
         message: "CRICBUZZ_API_KEY is not configured on the server.",
-        data: [],
+        data: emptyValue,
       };
     }
 
@@ -218,7 +259,7 @@ export class CricbuzzProvider {
         available: true,
         stale: false,
         fetchedAt,
-        data: normalizeCricbuzzMatchList(raw, fetchedAt),
+        data: transform(raw),
       };
     } catch (err) {
       const cached = memoryCache.get(path);
@@ -230,10 +271,7 @@ export class CricbuzzProvider {
           stale: true,
           fetchedAt,
           message: "Serving cached snapshot; upstream provider temporarily unavailable.",
-          data: normalizeCricbuzzMatchList(cached.value, fetchedAt).map((m) => ({
-            ...m,
-            freshness: "stale",
-          })),
+          data: transform(cached.value),
         };
       }
       return {
@@ -243,50 +281,68 @@ export class CricbuzzProvider {
         stale: false,
         fetchedAt,
         message: err instanceof Error ? err.message : "Cricbuzz provider unavailable",
-        data: [],
+        data: emptyValue,
       };
     }
   }
 
   public getLiveMatches() {
-    return this.fetchMatches("/matches/v1/live", CACHE_TTL_LIVE_MS);
+    const fetchedAt = new Date().toISOString();
+    return this.safeCall("/matches/v1/live", CACHE_TTL_LIVE_MS, (r) => normalizeCricbuzzMatchList(r, fetchedAt), []);
   }
 
   public getUpcomingMatches() {
-    return this.fetchMatches("/matches/v1/upcoming", CACHE_TTL_LIST_MS);
+    const fetchedAt = new Date().toISOString();
+    return this.safeCall("/matches/v1/upcoming", CACHE_TTL_LIST_MS, (r) => normalizeCricbuzzMatchList(r, fetchedAt), []);
   }
 
   public getRecentMatches() {
-    return this.fetchMatches("/matches/v1/recent", CACHE_TTL_LIST_MS);
+    const fetchedAt = new Date().toISOString();
+    return this.safeCall("/matches/v1/recent", CACHE_TTL_LIST_MS, (r) => normalizeCricbuzzMatchList(r, fetchedAt), []);
   }
 
-  public async getScorecard(matchId: string): Promise<NormalizedProviderResult<unknown>> {
-    const fetchedAt = new Date().toISOString();
-    if (!env.CRICBUZZ_API_KEY.trim()) {
-      return {
-        source: "cricbuzz",
-        configured: false,
-        available: false,
-        stale: false,
-        fetchedAt,
-        message: "CRICBUZZ_API_KEY is not configured.",
-        data: null,
-      };
-    }
-    try {
-      const data = await this.fetchJson<unknown>(`/mcenter/v1/${encodeURIComponent(matchId)}/scard`, CACHE_TTL_LIVE_MS);
-      return { source: "cricbuzz", configured: true, available: true, stale: false, fetchedAt, data };
-    } catch (err) {
-      return {
-        source: "cricbuzz",
-        configured: true,
-        available: false,
-        stale: false,
-        fetchedAt,
-        message: err instanceof Error ? err.message : "Scorecard unavailable",
-        data: null,
-      };
-    }
+  public getScorecard(matchId: string) {
+    return this.safeCall(`/mcenter/v1/${encodeURIComponent(matchId)}/scard`, CACHE_TTL_LIVE_MS, (r) => r, null);
+  }
+
+  public getSeries(type: "international" | "league" | "domestic" | "women") {
+    return this.safeCall(`/series/v1/${type}`, CACHE_TTL_SERIES_MS, (r) => r, null);
+  }
+
+  public discoverIplSeries() {
+    return this.safeCall(
+      "/series/v1/league",
+      CACHE_TTL_SERIES_MS,
+      (r) => extractIplSeriesFromCricbuzz(r),
+      []
+    );
+  }
+
+  public getSeriesPointsTable(seriesId: string) {
+    return this.safeCall(
+      `/stats/v1/series/${encodeURIComponent(seriesId)}/points-table`,
+      CACHE_TTL_LIST_MS,
+      (r) => r,
+      null
+    );
+  }
+
+  public getSeriesSquads(seriesId: string) {
+    return this.safeCall(
+      `/series/v1/${encodeURIComponent(seriesId)}/squads`,
+      CACHE_TTL_SERIES_MS,
+      (r) => r,
+      null
+    );
+  }
+
+  public getSeriesMatches(seriesId: string) {
+    return this.safeCall(
+      `/series/v1/${encodeURIComponent(seriesId)}`,
+      CACHE_TTL_LIST_MS,
+      (r) => r,
+      null
+    );
   }
 }
 

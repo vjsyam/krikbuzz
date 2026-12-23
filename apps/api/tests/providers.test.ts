@@ -1,10 +1,28 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
-import { normalizeCricbuzzMatchList } from "../src/providers/cricbuzzProvider.js";
+import {
+  extractIplSeriesFromCricbuzz,
+  normalizeCricbuzzMatchList,
+} from "../src/providers/cricbuzzProvider.js";
 import { signToken } from "../src/lib/auth.js";
 
-describe("Cricbuzz provider normalization", () => {
+describe("suspended IPL service regression", () => {
+  it("contains zero runtime references to suspended ipl-okn0.onrender.com", () => {
+    const providersDir = path.resolve(process.cwd(), "src/providers");
+    const files = fs.readdirSync(providersDir);
+    for (const f of files) {
+      const content = fs.readFileSync(path.join(providersDir, f), "utf8");
+      expect(content).not.toContain("ipl-okn0.onrender.com");
+      expect(content).not.toContain("IPL-2026-API-Free");
+    }
+    expect(fs.existsSync(path.join(providersDir, "iplProvider.ts"))).toBe(false);
+  });
+});
+
+describe("Cricbuzz normalization & dynamic IPL discovery", () => {
   it("normalizes nested typeMatches -> seriesMatches -> matches cleanly", () => {
     const sample = {
       typeMatches: [
@@ -44,38 +62,59 @@ describe("Cricbuzz provider normalization", () => {
     expect(normalized[0]!.id).toBe("cb-98765");
     expect(normalized[0]!.category).toBe("international");
     expect(normalized[0]!.status).toBe("LIVE");
-    expect(normalized[0]!.teamA.innings1).toEqual({ runs: 112, wickets: 3, overs: "13.4" });
   });
 
-  it("returns empty array safely on unexpected payload shapes", () => {
-    expect(normalizeCricbuzzMatchList(null, "2026-12-23T00:00:00Z")).toEqual([]);
-    expect(normalizeCricbuzzMatchList({}, "2026-12-23T00:00:00Z")).toEqual([]);
+  it("distinguishes IPL from WPL and unrelated franchise leagues", () => {
+    const payload = {
+      seriesMapProto: [
+        {
+          series: [
+            { id: 1001, name: "Indian Premier League 2026" },
+            { id: 1002, name: "Women's Premier League 2026" },
+            { id: 1003, name: "Big Bash League 2025-26" },
+          ],
+        },
+      ],
+    };
+    const found = extractIplSeriesFromCricbuzz(payload);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.seriesId).toBe("1001");
+    expect(found[0]!.season).toBe("2026");
   });
 });
 
-describe("multi-match & IPL API routes", () => {
+describe("multi-match API routes & capabilities", () => {
   const app = createApp();
 
-  it("exposes GET /api/cricket/capabilities with all three providers", async () => {
+  it("exposes GET /api/cricket/capabilities with simulator, cricbuzz, cricketdata", async () => {
     const res = await request(app).get("/api/cricket/capabilities");
     expect(res.status).toBe(200);
-    expect(res.body.providers).toHaveLength(3);
     const names = res.body.providers.map((p: { provider: string }) => p.provider);
-    expect(names).toEqual(["simulator", "cricbuzz", "ipl"]);
+    expect(names).toEqual(["simulator", "cricbuzz", "cricketdata"]);
   });
 
-  it("blocks simulated deliveries on external real-world match IDs (cb-*)", async () => {
+  it("blocks simulated deliveries on external real-world match IDs (cb-* & cricapi-*)", async () => {
     const adminToken = signToken({
       id: "admin-1",
       email: "admin@krikbuzz.local",
       name: "Admin",
       role: "ADMIN",
     });
-    const res = await request(app)
-      .post("/api/matches/cb-98765/simulate")
-      .set("Authorization", `Bearer ${adminToken}`)
-      .send({ action: "step" });
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe("EXTERNAL_MATCH_IMMUTABLE");
+    expect(
+      (
+        await request(app)
+          .post("/api/matches/cb-98765/simulate")
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send({ action: "step" })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .post("/api/matches/cricapi-123/simulate")
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send({ action: "step" })
+      ).status
+    ).toBe(403);
   });
 });

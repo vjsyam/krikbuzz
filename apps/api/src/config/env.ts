@@ -24,7 +24,7 @@ const EnvSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).default("krikbuzz-live-users"),
   COOKIE_NAME: z.string().min(1).default("kb_session"),
 
-  // Cricket Data Providers
+  // Primary Cricket Provider: Cricbuzz (RapidAPI)
   CRICKET_PROVIDER: z.enum(["cricbuzz", "none"]).default("cricbuzz"),
   CRICKET_API_ENABLED: z
     .string()
@@ -35,14 +35,17 @@ const EnvSchema = z.object({
   CRICBUZZ_API_HOST: z.string().default("cricbuzz-cricket.p.rapidapi.com"),
   CRICBUZZ_API_BASE_URL: z.string().default("https://cricbuzz-cricket.p.rapidapi.com"),
 
-  IPL_API_ENABLED: z
+  // Optional Secondary Fallback: CricketData.org (CricAPI)
+  CRICAPI_ENABLED: z
     .string()
     .optional()
-    .default("true")
-    .transform((v) => v !== "false"),
-  IPL_API_BASE_URL: z.string().default("https://ipl-okn0.onrender.com"),
-  IPL_API_SEASON: z.string().default("2026"),
+    .default("false")
+    .transform((v) => v === "true"),
+  CRICAPI_KEY: z.string().optional().default(""),
+  CRICAPI_BASE_URL: z.string().default("https://api.cricapi.com/v1"),
+  CRICAPI_DAILY_REQUEST_BUDGET: z.coerce.number().int().min(1).max(100000).default(90),
 
+  // Polling & Quota Safeguards
   CRICKET_LIVE_POLL_INTERVAL_MS: z.coerce.number().int().min(5000).default(15000),
   CRICKET_DISCOVERY_POLL_INTERVAL_MS: z.coerce.number().int().min(30000).default(120000),
   CRICKET_FIXTURE_POLL_INTERVAL_MS: z.coerce.number().int().min(60000).default(900000),

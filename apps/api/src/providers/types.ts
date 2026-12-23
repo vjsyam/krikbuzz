@@ -1,3 +1,5 @@
+export type ProviderId = "cricbuzz" | "cricketdata" | "simulator";
+
 export type NormalizedMatchStatus =
   | "UPCOMING"
   | "LIVE"
@@ -13,7 +15,7 @@ export type NormalizedMatchStatus =
 export type CricketCategory = "international" | "domestic" | "franchise" | "women" | "simulated";
 
 export interface ProviderCapabilities {
-  provider: "cricbuzz" | "ipl" | "simulator";
+  provider: ProviderId;
   configured: boolean;
   scoreSnapshots: boolean;
   structuredDeliveries: boolean;
@@ -38,7 +40,7 @@ export interface NormalizedTeamScore {
 export interface NormalizedMatchSummary {
   id: string;
   externalId: string;
-  source: "cricbuzz" | "ipl" | "simulator";
+  source: ProviderId;
   seriesName: string;
   matchDesc: string;
   format: string;
@@ -53,8 +55,17 @@ export interface NormalizedMatchSummary {
   fetchedAt: string;
 }
 
+export interface DiscoveredSeries {
+  seriesId: string;
+  name: string;
+  season: string | null;
+  startDateIso: string | null;
+  endDateIso: string | null;
+  source: ProviderId;
+}
+
 export interface NormalizedProviderResult<T> {
-  source: "cricbuzz" | "ipl" | "simulator";
+  source: ProviderId;
   configured: boolean;
   available: boolean;
   stale: boolean;
@@ -62,41 +73,3 @@ export interface NormalizedProviderResult<T> {
   message?: string;
   data: T;
 }
-
-export interface IplStandingRow {
-  position: number;
-  team: string;
-  matches: number;
-  won: number;
-  lost: number;
-  noResult: number;
-  points: number;
-  netRunRate: string;
-}
-
-export interface IplWinnerRow {
-  year: string;
-  winner: string;
-  runnerUp?: string;
-  venue?: string;
-}
-
-export interface IplSquadMember {
-  name: string;
-  role: string;
-}
-
-export const IPL_FRANCHISE_CODES = [
-  "csk",
-  "mi",
-  "rcb",
-  "kkr",
-  "srh",
-  "dc",
-  "pbks",
-  "rr",
-  "gt",
-  "lsg",
-] as const;
-
-export type IplFranchiseCode = (typeof IPL_FRANCHISE_CODES)[number];

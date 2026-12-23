@@ -5,56 +5,62 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { TopNav } from "@/components/TopNav";
 
-type IplTab = "overview" | "schedule" | "points" | "teams" | "winners";
+type IplTab = "overview" | "schedule" | "points" | "squads";
 
-const FRANCHISES: Array<{ code: string; name: string }> = [
-  { code: "csk", name: "Chennai Super Kings" },
-  { code: "mi", name: "Mumbai Indians" },
-  { code: "rcb", name: "Royal Challengers Bengaluru" },
-  { code: "kkr", name: "Kolkata Knight Riders" },
-  { code: "srh", name: "Sunrisers Hyderabad" },
-  { code: "dc", name: "Delhi Capitals" },
-  { code: "pbks", name: "Punjab Kings" },
-  { code: "rr", name: "Rajasthan Royals" },
-  { code: "gt", name: "Gujarat Titans" },
-  { code: "lsg", name: "Lucknow Super Giants" },
-];
+interface DiscoveredSeason {
+  seriesId: string;
+  name: string;
+  season: string | null;
+}
 
 interface ProviderPayload {
-  configured?: boolean;
   available?: boolean;
   stale?: boolean;
   message?: string;
   data?: unknown;
 }
 
+interface IplOverviewResponse {
+  configured: boolean;
+  available: boolean;
+  seasons: DiscoveredSeason[];
+  selectedSeriesId: string | null;
+  message?: string;
+  schedule: ProviderPayload | null;
+  standings: ProviderPayload | null;
+  squads: ProviderPayload | null;
+}
+
 export default function IplHubPage() {
   const [tab, setTab] = useState<IplTab>("overview");
-  const [season, setSeason] = useState("2026");
-  const [schedule, setSchedule] = useState<ProviderPayload | null>(null);
-  const [standings, setStandings] = useState<ProviderPayload | null>(null);
-  const [winners, setWinners] = useState<ProviderPayload | null>(null);
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string>("");
+  const [overview, setOverview] = useState<IplOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      apiFetch<{ season: string; schedule: ProviderPayload; standings: ProviderPayload }>(
-        "/api/ipl/overview"
-      ),
-      apiFetch<ProviderPayload>("/api/ipl/winners"),
-    ])
-      .then(([overview, winRes]) => {
+    setLoading(true);
+    const qs = selectedSeriesId ? `?seriesId=${encodeURIComponent(selectedSeriesId)}` : "";
+    apiFetch<IplOverviewResponse>(`/api/ipl/overview${qs}`)
+      .then((res) => {
         if (!active) return;
-        setSeason(overview.season);
-        setSchedule(overview.schedule);
-        setStandings(overview.standings);
-        setWinners(winRes);
+        setOverview(res);
+        if (!selectedSeriesId && res.selectedSeriesId) {
+          setSelectedSeriesId(res.selectedSeriesId);
+        }
       })
       .catch(() => {
         if (!active) return;
-        setSchedule({ available: false, message: "Could not reach IPL supplementary API." });
-        setStandings({ available: false, message: "Could not reach IPL supplementary API." });
+        setOverview({
+          configured: false,
+          available: false,
+          seasons: [],
+          selectedSeriesId: null,
+          message: "Could not reach Krikbuzz API for IPL discovery.",
+          schedule: null,
+          standings: null,
+          squads: null,
+        });
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -62,7 +68,7 @@ export default function IplHubPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedSeriesId]);
 
   const tabBtn = (active: boolean) =>
     `relative px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
@@ -76,19 +82,32 @@ export default function IplHubPage() {
       <TopNav />
       <header className="border-b border-[var(--kb-border)] bg-[var(--kb-surface)]">
         <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold text-[var(--kb-text)]">IPL {season} Hub</h1>
+              <h1 className="text-xl font-semibold text-[var(--kb-text)]">IPL Hub</h1>
               <p className="mt-0.5 text-xs text-[var(--kb-muted)]">
-                Season-aware standings, schedule, franchise squads, and historical winners (supplementary source)
+                Dynamically discovered from Cricbuzz league series (no hardcoded seasons)
               </p>
             </div>
-            <span className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-2 py-0.5 text-xs text-[var(--kb-muted)]">
-              Season {season}
-            </span>
+
+            {overview && overview.seasons.length > 0 && (
+              <select
+                aria-label="Select IPL season"
+                value={selectedSeriesId}
+                onChange={(e) => setSelectedSeriesId(e.target.value)}
+                className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-1.5 text-xs text-[var(--kb-text)]"
+              >
+                {overview.seasons.map((s) => (
+                  <option key={s.seriesId} value={s.seriesId}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
+
           <div className="mt-4 flex gap-1 overflow-x-auto" role="tablist">
-            {(["overview", "schedule", "points", "teams", "winners"] as IplTab[]).map((t) => (
+            {(["overview", "schedule", "points", "squads"] as IplTab[]).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -104,46 +123,37 @@ export default function IplHubPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
-        {tab === "teams" || tab === "overview" ? (
-          <section className="mb-6">
-            <h2 className="mb-3 text-sm font-medium text-[var(--kb-text)]">Franchises</h2>
-            <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-5">
-              {FRANCHISES.map((f) => (
-                <Link
-                  key={f.code}
-                  href={`/ipl/teams/${f.code}`}
-                  className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-3.5 hover:bg-[var(--kb-elevated)] transition-colors"
-                >
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--kb-text)]">
-                    {f.code}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--kb-muted)] truncate">{f.name}</p>
-                </Link>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
+      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-5">
         {loading ? (
           <div className="h-48 animate-pulse rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)]" />
+        ) : !overview?.configured || !overview.selectedSeriesId ? (
+          <section className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-6">
+            <p className="text-sm font-medium text-[var(--kb-text)]">
+              IPL data source not yet configured
+            </p>
+            <p className="mt-1 text-xs text-[var(--kb-muted)]">
+              {overview?.message ??
+                "Add CRICBUZZ_API_KEY in server environment variables to discover IPL seasons, points tables, and squads dynamically."}
+            </p>
+            <Link
+              href="/matches/demo"
+              className="mt-4 inline-flex h-9 items-center rounded-md bg-[var(--kb-accent)] px-4 text-xs font-medium text-[var(--kb-accent-fg)]"
+            >
+              Open always-live demo
+            </Link>
+          </section>
         ) : (
-          <div className="space-y-5">
+          <>
             {(tab === "overview" || tab === "points") && (
               <section className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-medium text-[var(--kb-text)]">Points table</h2>
-                  {standings?.stale && (
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400">Cached</span>
-                  )}
-                </div>
-                {standings?.available && standings.data ? (
+                <h2 className="text-sm font-medium text-[var(--kb-text)]">Points table</h2>
+                {overview.standings?.available && overview.standings.data ? (
                   <pre className="mt-3 max-h-96 overflow-auto rounded-md bg-[var(--kb-bg)] p-3 text-xs text-[var(--kb-text)]">
-                    {JSON.stringify(standings.data, null, 2)}
+                    {JSON.stringify(overview.standings.data, null, 2)}
                   </pre>
                 ) : (
-                  <p className="mt-3 text-xs text-[var(--kb-muted)]">
-                    {standings?.message ?? "IPL standings are currently unavailable."}
+                  <p className="mt-2 text-xs text-[var(--kb-muted)]">
+                    {overview.standings?.message ?? "Points table not available for this season."}
                   </p>
                 )}
               </section>
@@ -151,34 +161,34 @@ export default function IplHubPage() {
 
             {(tab === "overview" || tab === "schedule") && (
               <section className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-4">
-                <h2 className="text-sm font-medium text-[var(--kb-text)]">Schedule</h2>
-                {schedule?.available && schedule.data ? (
+                <h2 className="text-sm font-medium text-[var(--kb-text)]">Schedule & results</h2>
+                {overview.schedule?.available && overview.schedule.data ? (
                   <pre className="mt-3 max-h-96 overflow-auto rounded-md bg-[var(--kb-bg)] p-3 text-xs text-[var(--kb-text)]">
-                    {JSON.stringify(schedule.data, null, 2)}
+                    {JSON.stringify(overview.schedule.data, null, 2)}
                   </pre>
                 ) : (
-                  <p className="mt-3 text-xs text-[var(--kb-muted)]">
-                    {schedule?.message ?? "IPL schedule is currently unavailable."}
+                  <p className="mt-2 text-xs text-[var(--kb-muted)]">
+                    {overview.schedule?.message ?? "Schedule not available for this season."}
                   </p>
                 )}
               </section>
             )}
 
-            {tab === "winners" && (
+            {tab === "squads" && (
               <section className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-4">
-                <h2 className="text-sm font-medium text-[var(--kb-text)]">Historical winners</h2>
-                {winners?.available && winners.data ? (
+                <h2 className="text-sm font-medium text-[var(--kb-text)]">Squads</h2>
+                {overview.squads?.available && overview.squads.data ? (
                   <pre className="mt-3 max-h-96 overflow-auto rounded-md bg-[var(--kb-bg)] p-3 text-xs text-[var(--kb-text)]">
-                    {JSON.stringify(winners.data, null, 2)}
+                    {JSON.stringify(overview.squads.data, null, 2)}
                   </pre>
                 ) : (
-                  <p className="mt-3 text-xs text-[var(--kb-muted)]">
-                    {winners?.message ?? "Historical winners data is currently unavailable."}
+                  <p className="mt-2 text-xs text-[var(--kb-muted)]">
+                    {overview.squads?.message ?? "Squads not available for this season."}
                   </p>
                 )}
               </section>
             )}
-          </div>
+          </>
         )}
       </main>
     </div>

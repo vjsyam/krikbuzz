@@ -10,7 +10,7 @@ export const simulateRouter = Router();
 simulateRouter.post("/matches/:id/simulate", requireAdmin, async (req, res, next) => {
   try {
     const matchId = String(req.params.id);
-    if (matchId.startsWith("cb-") || matchId.startsWith("ipl-")) {
+    if (matchId.startsWith("cb-") || matchId.startsWith("cricapi-")) {
       throw new HttpError(
         403,
         "Simulated deliveries cannot be injected into external real-world matches",
