@@ -3,10 +3,23 @@ import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
 
-const pushConfigured = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+let pushConfigured = false;
 
-if (pushConfigured) {
-  webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
+if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+  try {
+    webpush.setVapidDetails(
+      env.VAPID_SUBJECT,
+      env.VAPID_PUBLIC_KEY.trim(),
+      env.VAPID_PRIVATE_KEY.trim()
+    );
+    pushConfigured = true;
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      "Invalid VAPID keys; Web Push disabled until valid keys are configured"
+    );
+    pushConfigured = false;
+  }
 }
 
 export function isPushConfigured(): boolean {
