@@ -1,21 +1,42 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { WsServerEvent } from "@krikbuzz/shared";
-import { WS_BASE_URL } from "@/lib/api";
+import type { BallDTO, WsServerEvent } from "@krikbuzz/shared";
+import { apiFetch, WS_BASE_URL } from "@/lib/api";
 import { useMatchStore } from "@/store/useMatchStore";
 
 /**
- * Connects to /ws?matchId=<id>&since=<lastSeq> with automatic exponential backoff
- * reconnect and strictly ordered replay-before-live cursor tracking.
+ * Connects to /ws?matchId=<id>&since=<lastSeq> with:
+ * - Exponential backoff reconnect WITH jitter (prevents reconnect storms)
+ * - Strict sequence deduplication (ignores seq <= lastSeq)
+ * - Automatic REST gap repair if seq > lastSeq + 1
  */
 export function useMatchSocket(matchId: string) {
   const retryRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const repairingRef = useRef(false);
 
   useEffect(() => {
     let disposed = false;
+
+    const repairGap = async (sinceSeq: number) => {
+      if (repairingRef.current) return;
+      repairingRef.current = true;
+      try {
+        const res = await apiFetch<{ balls: BallDTO[] }>(
+          `/api/matches/${encodeURIComponent(matchId)}/balls?since=${sinceSeq}`
+        );
+        const store = useMatchStore.getState();
+        for (const ball of res.balls) {
+          store.upsertBall(ball);
+        }
+      } catch {
+        // Reconnect loop handles persistent connectivity errors
+      } finally {
+        repairingRef.current = false;
+      }
+    };
 
     const connect = () => {
       if (disposed) return;
@@ -50,9 +71,18 @@ export function useMatchSocket(matchId: string) {
 
         const store = useMatchStore.getState();
         switch (payload.type) {
-          case "ball":
+          case "ball": {
+            const currentLast = store.lastSeq;
+            if (payload.seq <= currentLast) {
+              return; // Ignore duplicate outbox / replay delivery
+            }
+            if (currentLast > 0 && payload.seq > currentLast + 1) {
+              // Gap detected: repair from authoritative REST replay before advancing
+              void repairGap(currentLast);
+            }
             store.upsertBall(payload);
             break;
+          }
           case "commentary":
             store.updateCommentary(payload.seq, payload.commentary);
             break;
@@ -83,9 +113,10 @@ export function useMatchSocket(matchId: string) {
         if (disposed) return;
         const attempt = retryRef.current + 1;
         retryRef.current = attempt;
-        const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15000);
+        const baseDelay = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+        const jitter = Math.floor(Math.random() * 500);
         useMatchStore.getState().setWsStatus("reconnecting", attempt);
-        timerRef.current = setTimeout(connect, delayMs);
+        timerRef.current = setTimeout(connect, baseDelay + jitter);
       };
     };
 
