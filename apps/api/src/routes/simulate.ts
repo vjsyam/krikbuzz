@@ -10,6 +10,13 @@ export const simulateRouter = Router();
 simulateRouter.post("/matches/:id/simulate", requireAdmin, async (req, res, next) => {
   try {
     const matchId = String(req.params.id);
+    if (matchId.startsWith("cb-") || matchId.startsWith("ipl-")) {
+      throw new HttpError(
+        403,
+        "Simulated deliveries cannot be injected into external real-world matches",
+        "EXTERNAL_MATCH_IMMUTABLE"
+      );
+    }
     const input = SimulateSchema.parse(req.body ?? {});
 
     const match = await prisma.match.findUnique({ where: { id: matchId } });

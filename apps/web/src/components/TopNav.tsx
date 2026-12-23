@@ -11,7 +11,7 @@ export function TopNav() {
   const user = useMatchStore((s) => s.user);
 
   const linkClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors duration-150 ${
+    `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 ${
       active
         ? "bg-[var(--kb-elevated)] text-[var(--kb-text)]"
         : "text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
@@ -36,16 +36,19 @@ export function TopNav() {
             </span>
           </Link>
 
-          <div className="hidden sm:flex items-center gap-1">
-            <Link
-              href="/matches/demo"
-              className={linkClass(pathname === "/" || pathname.startsWith("/matches"))}
-            >
+          <div className="hidden md:flex items-center gap-1">
+            <Link href="/" className={linkClass(pathname === "/" || pathname.startsWith("/matches"))}>
               Matches
+            </Link>
+            <Link href="/ipl" className={linkClass(pathname.startsWith("/ipl"))}>
+              IPL
             </Link>
             <Link href="/leaderboard" className={linkClass(pathname === "/leaderboard")}>
               <Trophy className="h-3.5 w-3.5" />
               Leaderboard
+            </Link>
+            <Link href="/following" className={linkClass(pathname === "/following")}>
+              Following
             </Link>
             {user?.role === "ADMIN" && (
               <Link href="/admin" className={linkClass(pathname === "/admin")}>

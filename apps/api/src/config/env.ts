@@ -23,11 +23,47 @@ const EnvSchema = z.object({
   JWT_ISSUER: z.string().min(1).default("krikbuzz-live"),
   JWT_AUDIENCE: z.string().min(1).default("krikbuzz-live-users"),
   COOKIE_NAME: z.string().min(1).default("kb_session"),
+
+  // Cricket Data Providers
+  CRICKET_PROVIDER: z.enum(["cricbuzz", "none"]).default("cricbuzz"),
+  CRICKET_API_ENABLED: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((v) => v !== "false"),
+  CRICBUZZ_API_KEY: z.string().optional().default(""),
+  CRICBUZZ_API_HOST: z.string().default("cricbuzz-cricket.p.rapidapi.com"),
+  CRICBUZZ_API_BASE_URL: z.string().default("https://cricbuzz-cricket.p.rapidapi.com"),
+
+  IPL_API_ENABLED: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((v) => v !== "false"),
+  IPL_API_BASE_URL: z.string().default("https://ipl-okn0.onrender.com"),
+  IPL_API_SEASON: z.string().default("2026"),
+
+  CRICKET_LIVE_POLL_INTERVAL_MS: z.coerce.number().int().min(5000).default(15000),
+  CRICKET_DISCOVERY_POLL_INTERVAL_MS: z.coerce.number().int().min(30000).default(120000),
+  CRICKET_FIXTURE_POLL_INTERVAL_MS: z.coerce.number().int().min(60000).default(900000),
+  CRICKET_REQUEST_BUDGET_PER_MINUTE: z.coerce.number().int().min(1).default(30),
+  CRICKET_REQUEST_BUDGET_PER_HOUR: z.coerce.number().int().min(1).default(500),
+
+  DEMO_ENABLED: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((v) => v !== "false"),
+  DEMO_BALL_INTERVAL_MS: z.coerce.number().int().min(500).default(2000),
+
+  // AI Provider
   AI_PROVIDER: z.enum(["gemini", "groq", "none"]).default("none"),
   GEMINI_API_KEY: z.string().optional().default(""),
   GEMINI_MODEL: z.string().default("gemini-2.0-flash"),
   GROQ_API_KEY: z.string().optional().default(""),
   GROQ_MODEL: z.string().default("llama-3.3-70b-versatile"),
+
+  // Web Push
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
   VAPID_SUBJECT: z.string().default("mailto:ops@krikbuzz.local"),
