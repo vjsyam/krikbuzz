@@ -14,6 +14,7 @@ predictionsRouter.post("/matches/:id/predictions", requireAuth, async (req, res,
     const prediction = await submitPrediction({
       matchId: String(req.params.id),
       userId: req.user!.id,
+      cycle: input.cycle,
       innings: input.innings,
       over: input.over,
       bucket: input.bucket,
@@ -26,11 +27,10 @@ predictionsRouter.post("/matches/:id/predictions", requireAuth, async (req, res,
 
 predictionsRouter.get("/matches/:id/predictions/me", requireAuth, async (req, res, next) => {
   try {
+    const active = await prisma.match.findUnique({ where: { id: String(req.params.id) } });
+    if (!active) throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
     const rows = await prisma.prediction.findMany({
-      where: {
-        matchId: String(req.params.id),
-        userId: req.user!.id,
-      },
+      where: { cycle: active.cycle, matchId: String(req.params.id), userId: req.user!.id },
       orderBy: [{ innings: "desc" }, { over: "desc" }],
       take: 30,
     });
@@ -44,6 +44,7 @@ predictionsRouter.get("/matches/:id/predictions/me", requireAuth, async (req, re
     res.status(200).json({
       predictions: rows.map((r) => ({
         id: r.id,
+        cycle: r.cycle,
         innings: r.innings,
         over: r.over,
         bucket: bucketMap[r.bucket] ?? "0-5",
@@ -62,14 +63,14 @@ predictionsRouter.get("/matches/:id/leaderboard", async (req, res, next) => {
     const matchId = String(req.params.id);
     const exists = await prisma.match.findUnique({
       where: { id: matchId },
-      select: { id: true },
+      select: { id: true, cycle: true },
     });
     if (!exists) {
       throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
     }
 
-    const entries = await fetchLeaderboard(prisma, matchId);
-    res.status(200).json({ matchId, leaderboard: entries });
+    const entries = await fetchLeaderboard(prisma, matchId, exists.cycle);
+    res.status(200).json({ matchId, cycle: exists.cycle, leaderboard: entries });
   } catch (err) {
     next(err);
   }

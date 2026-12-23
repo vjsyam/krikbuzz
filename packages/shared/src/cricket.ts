@@ -13,6 +13,7 @@ export interface MatchScoreSnapshot {
   totalWickets: number;
   legalBalls: number;
   oversLimit: number;
+  target?: number | null;
 }
 
 export interface ComputedBallStats {
@@ -62,10 +63,7 @@ export function calculateRunRate(totalRuns: number, legalBalls: number): number 
  * Computes cumulative totals and over/ball coordinates for the next delivery.
  * Overs are 1-indexed for display and prediction matching (over 1 = balls 1..6).
  */
-export function computeNextBallStats(
-  snapshot: MatchScoreSnapshot,
-  ball: BallInput
-): ComputedBallStats {
+export function computeNextBallStats(snapshot: MatchScoreSnapshot, ball: BallInput): ComputedBallStats {
   const isLegal = isLegalDelivery(ball.extraType);
   const previousLegalBalls = Math.max(0, snapshot.legalBalls);
   const nextLegalBalls = previousLegalBalls + (isLegal ? 1 : 0);
@@ -79,7 +77,10 @@ export function computeNextBallStats(
 
   const overCompleted = isLegal && nextLegalBalls > 0 && nextLegalBalls % 6 === 0;
   const maxLegalBalls = snapshot.oversLimit * 6;
-  const inningsCompleted = totalWickets >= 10 || nextLegalBalls >= maxLegalBalls;
+  const inningsCompleted =
+    totalWickets >= 10 ||
+    nextLegalBalls >= maxLegalBalls ||
+    (snapshot.innings === 2 && snapshot.target != null && totalRuns >= snapshot.target);
 
   return {
     innings: snapshot.innings,

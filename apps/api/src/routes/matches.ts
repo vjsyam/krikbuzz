@@ -1,13 +1,11 @@
+import { z } from "zod";
 import { Router } from "express";
 import type { ExtraType } from "@krikbuzz/shared";
 import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { requireAdmin } from "../middleware/auth.js";
 import { toBallDTO, toMatchDTO } from "../services/matchService.js";
-import {
-  generateAndSaveInningsSummary,
-  getInningsSummaries,
-} from "../services/summaryService.js";
+import { generateAndSaveInningsSummary, getInningsSummaries } from "../services/summaryService.js";
 import { getAiProvider } from "../ai/provider.js";
 
 export const matchesRouter = Router();
@@ -16,8 +14,16 @@ matchesRouter.get("/matches", async (_req, res, next) => {
   try {
     const matches = await prisma.match.findMany({
       orderBy: { createdAt: "asc" },
+      include: { simulationState: { select: { running: true } } },
     });
-    res.status(200).json({ matches: matches.map(toMatchDTO) });
+    res
+      .status(200)
+      .json({
+        matches: matches.map((m) => ({
+          ...toMatchDTO(m),
+          simulationRunning: m.simulationState?.running ?? false,
+        })),
+      });
   } catch (err) {
     next(err);
   }
@@ -44,9 +50,17 @@ matchesRouter.get("/matches/:id", async (req, res, next) => {
 matchesRouter.get("/matches/:id/balls", async (req, res, next) => {
   try {
     const matchId = req.params.id;
-    const sinceRaw = typeof req.query.since === "string" ? req.query.since : "0";
-    const sinceParsed = Number.parseInt(sinceRaw, 10);
-    const since = Number.isFinite(sinceParsed) && sinceParsed >= 0 ? sinceParsed : 0;
+    const { since, cycle } = z
+      .object({
+        cycle: z.coerce.number().int().positive().optional(),
+        since: z
+          .string()
+          .regex(/^\d+$/)
+          .default("0")
+          .transform(Number)
+          .pipe(z.number().int().max(2147483647)),
+      })
+      .parse(req.query);
 
     const matchExists = await prisma.match.findUnique({
       where: { id: matchId },
@@ -57,7 +71,7 @@ matchesRouter.get("/matches/:id/balls", async (req, res, next) => {
     }
 
     const balls = await prisma.ball.findMany({
-      where: { matchId, seq: { gt: since } },
+      where: { matchId, cycle, seq: { gt: since } },
       orderBy: { seq: "asc" },
     });
 
@@ -94,7 +108,8 @@ matchesRouter.get("/matches/:id/chat", async (req, res, next) => {
 
 matchesRouter.get("/matches/:id/summary", async (req, res, next) => {
   try {
-    const summaries = await getInningsSummaries(req.params.id);
+    const { cycle } = z.object({ cycle: z.coerce.number().int().positive().optional() }).parse(req.query);
+    const summaries = await getInningsSummaries(req.params.id, cycle);
     res.status(200).json({
       summaries,
       aiConfigured: getAiProvider().configured,
@@ -107,14 +122,15 @@ matchesRouter.get("/matches/:id/summary", async (req, res, next) => {
 matchesRouter.post("/matches/:id/summary", requireAdmin, async (req, res, next) => {
   try {
     const matchId = String(req.params.id);
-    const inningsRaw = Number(req.body?.innings ?? 1);
-    const innings = inningsRaw === 2 ? 2 : 1;
+    const { innings } = z
+      .object({ innings: z.union([z.literal(1), z.literal(2)]).default(1) })
+      .parse(req.body ?? {});
 
     if (!getAiProvider().configured) {
       throw new HttpError(
         503,
         "AI provider is not configured on this server. Set GEMINI_API_KEY or GROQ_API_KEY.",
-        "AI_UNCONFIGURED"
+        "AI_UNCONFIGURED",
       );
     }
 

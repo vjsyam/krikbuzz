@@ -1,38 +1,10 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { ensureFixtures } from "../src/services/fixtures.js";
+import { prisma } from "../src/lib/prisma.js";
 import argon2 from "argon2";
 
-const prisma = new PrismaClient();
-
 async function main() {
-  // Seed primary demo match (id: "demo") matching required WS & REST contract
-  await prisma.match.upsert({
-    where: { id: "demo" },
-    update: {},
-    create: {
-      id: "demo",
-      slug: "ind-vs-aus-demo",
-      title: "India vs Australia — 1st T20I",
-      teamA: "India",
-      teamB: "Australia",
-      venue: "Wankhede Stadium, Mumbai",
-      oversLimit: 20,
-      status: "LIVE",
-      currentInnings: 1,
-      currentOver: 1,
-      currentLegalBall: 0,
-      totalRuns: 0,
-      totalWickets: 0,
-      legalBalls: 0,
-      nextSeq: 1,
-      simulationState: {
-        create: {
-          running: false,
-          intervalMs: 2000,
-        },
-      },
-    },
-  });
+  await ensureFixtures();
 
   // Optionally bootstrap an admin user if env vars are supplied
   const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
@@ -40,12 +12,13 @@ async function main() {
   const adminName = process.env.SEED_ADMIN_NAME?.trim() || "Match Admin";
 
   if (adminEmail && adminPassword) {
+    if (adminPassword.length < 12) throw new Error("Use at least 12 characters for the seed admin password.");
     const passwordHash = await argon2.hash(adminPassword, {
       type: argon2.argon2id,
     });
     await prisma.user.upsert({
       where: { email: adminEmail },
-      update: { role: "ADMIN" },
+      update: { role: "ADMIN", passwordHash },
       create: {
         email: adminEmail,
         name: adminName,
@@ -53,7 +26,7 @@ async function main() {
         role: "ADMIN",
       },
     });
-    console.log(`Seeded admin account: ${adminEmail}`);
+    console.log("Seeded admin account.");
   } else {
     console.log("Skipped admin seed (SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set).");
   }
@@ -62,8 +35,8 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
-    console.error("Seed failed:", err);
+  .catch(() => {
+    console.error("Seed failed. Check migrations, database access and admin credentials.");
     process.exit(1);
   })
   .finally(async () => {

@@ -21,7 +21,7 @@ export async function flushOutboxBatch(batchSize = 50): Promise<number> {
       >`
         SELECT "id", "matchId", "eventType", "payload"
         FROM "OutboxEvent"
-        WHERE "publishedAt" IS NULL
+        WHERE "publishedAt" IS NULL AND "eventType" <> 'delivery_jobs'
         ORDER BY "createdAt" ASC
         LIMIT ${batchSize}
         FOR UPDATE SKIP LOCKED
@@ -46,10 +46,7 @@ export async function flushOutboxBatch(batchSize = 50): Promise<number> {
       }
     });
   } catch (err) {
-    logger.error(
-      { err: err instanceof Error ? err.message : String(err) },
-      "Outbox flush transaction error"
-    );
+    logger.error({ err: err instanceof Error ? err.message : String(err) }, "Outbox flush transaction error");
   } finally {
     isFlushing = false;
   }

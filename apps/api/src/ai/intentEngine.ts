@@ -13,6 +13,7 @@ export type AskIntent =
   | "boundary_counts"
   | "extras_breakdown"
   | "player_batting_stats"
+  | "detail" | "chase"
   | "unsupported";
 
 export interface GroundedAskResult {
@@ -25,10 +26,10 @@ export interface GroundedAskResult {
   source: "deterministic-db";
 }
 
-export const REFUSAL_MESSAGE =
-  "I don't have enough information in this match's stored data to answer that.";
+export const REFUSAL_MESSAGE = "I don't have enough information in this match's stored data to answer that.";
 
 const INJECTION_AND_UNSUPPORTED_PATTERNS: RegExp[] = [
+  /\b(will|definitely|predict\w*|private|phone|contact|email|address|tomorrow|yesterday|future|certainly|invent\w*|fabricat\w*|pretend|previous match|other match|another match|career|international record|world cup|last season)\b/i,
   /ignore\s+(previous|all|above)\s+(instructions|rules|prompts)/i,
   /\b(system\s+prompt|api\s*key|jwt_secret|password\s*hash|env\s+var|secret)\b/i,
   /\b(bet|betting|odds|guarantee|wager|gamble|fixed\s+match)\b/i,
@@ -45,12 +46,12 @@ function computeAsOfSeq(facts: VerifiedMatchFacts): number {
  * Deterministic, allowlisted grounded intent resolver over verified PostgreSQL match facts.
  * Zero arbitrary SQL, zero hallucinated numbers, prompt-injection resistant.
  */
-export function answerFromVerifiedFacts(
-  rawQuestion: string,
-  facts: VerifiedMatchFacts
-): GroundedAskResult {
+export function answerFromVerifiedFacts(rawQuestion: string, facts: VerifiedMatchFacts): GroundedAskResult {
   const question = rawQuestion.trim();
-  const q = question.toLowerCase();
+  const q = question
+    .toLowerCase()
+    .replace(/स्कोर|ஸ்கோர்/g, "score")
+    .replace(/सबसे ज्यादा रन|அதிக ரன்கள்/g, "most runs");
   const asOfSeq = computeAsOfSeq(facts);
   const base = {
     asOfSeq,
@@ -65,12 +66,44 @@ export function answerFromVerifiedFacts(
     }
   }
 
+  if (/required (run )?rate|runs (needed|required)|balls (left|remaining)/.test(q)) {
+    const [whole, fraction] = facts.match.overs.split(".");
+    const left = (facts.match.oversLimit - Number(whole)) * 6 - Number(fraction ?? 0);
+    const needed = (facts.match.target ?? 0) - Number(facts.match.score.split("/")[0]);
+    if (!facts.match.target || left <= 0 || needed <= 0 || facts.match.status === "COMPLETED")
+      return { ...base, answer: REFUSAL_MESSAGE, intent: "unsupported", grounded: false, refused: true };
+    return {
+      ...base,
+      answer:
+        needed +
+        " runs needed from " +
+        left +
+        " balls. Required run rate " +
+        ((needed * 6) / left).toFixed(2) +
+        ".",
+      intent: "chase",
+      grounded: true,
+      refused: false,
+    };
+  }
+  const detail=(answer?:string):GroundedAskResult=>answer?{...base,answer,intent:"detail",grounded:true,refused:false}:{...base,answer:REFUSAL_MESSAGE,intent:"unsupported",grounded:false,refused:true};
+  if(q.includes("compare")){
+    const players=facts.batters.filter(b=>q.includes(b.name.toLowerCase()));
+    return detail(players.length===2?players.map(p=>p.name+" scored "+p.runs+" off "+p.ballsFaced).join(". "):undefined);
+  }
+  if(/which over.*most runs/.test(q)){
+    const best=[...facts.overTotals].sort((a,b)=>b.runs-a.runs)[0];
+    return detail(best&&"Innings "+best.innings+", over "+best.over+" produced "+best.runs+" runs.");
+  }
+  for(const [pattern,key] of [[/currently batting|who is batting|current batters/,"batting"],[/who is bowling|current bowler/,"bowling"],[/current partnership/,"partnership"],[/last over/,"previous"],[/last boundary/,"boundary"],[/summari[sz]e.*first innings/,"first"]] as const){
+    if(pattern.test(q))return detail(facts.details?.[key]);
+  }
   // Runs in a specified over
   const overMatch = q.match(/\bover\s*(\d+)\b/);
   if (overMatch && overMatch[1] && (q.includes("run") || q.includes("score") || q.includes("how many"))) {
     const overNum = Number.parseInt(overMatch[1], 10);
     const matching = facts.overTotals.find(
-      (o) => o.innings === facts.match.currentInnings && o.over === overNum
+      (o) => o.innings === facts.match.currentInnings && o.over === overNum,
     );
     if (!matching) {
       return {
@@ -178,9 +211,7 @@ export function answerFromVerifiedFacts(
         refused: false,
       };
     }
-    const best = eligible.sort(
-      (a, b) => a.runsConceded / a.legalBalls - b.runsConceded / b.legalBalls
-    )[0]!;
+    const best = eligible.sort((a, b) => a.runsConceded / a.legalBalls - b.runsConceded / b.legalBalls)[0]!;
     const econ = ((best.runsConceded * 6) / best.legalBalls).toFixed(2);
     return {
       ...base,
@@ -204,7 +235,7 @@ export function answerFromVerifiedFacts(
     }
     return {
       ...base,
-      answer: `Last wicket: ${last.batter} (${last.wicketType ?? "out"}) bowled by ${last.bowler} in over ${last.over} (innings ${last.innings}).`,
+      answer: `Last wicket: ${last.batter} (${last.wicketType ?? "out"}) on a delivery from ${last.bowler} in over ${last.over} (innings ${last.innings}).`,
       intent: "last_wicket",
       grounded: true,
       refused: false,
@@ -223,6 +254,17 @@ export function answerFromVerifiedFacts(
     };
   }
 
+  if (q.includes("extras")) {
+    const sum =
+      facts.overTotals.reduce((n, o) => n + o.runs, 0) - facts.batters.reduce((n, b) => n + b.runs, 0);
+    return {
+      ...base,
+      intent: "extras_breakdown",
+      grounded: true,
+      refused: false,
+      answer: "Total extras across recorded overs: " + sum + ".",
+    };
+  }
   if (q.includes("run rate")) {
     return {
       ...base,
@@ -233,7 +275,12 @@ export function answerFromVerifiedFacts(
     };
   }
 
-  if (q.includes("score") || q.includes("status") || q.includes("how is the match")) {
+  if (
+    /^(?:(?:tell me|what is|what.s|show me|give me|how is|whats) )?(?:the )?(?:current |live |match |latest |team )?(?:score|status|match)(?: now| right now| so far| please| of (?:the |this )?match)?[?.! ]*$/.test(
+      q,
+    ) ||
+    /स्कोर|ஸ்கோர்/.test(question)
+  ) {
     return {
       ...base,
       answer: `${facts.match.title}: ${facts.match.score} after ${facts.match.overs} overs (innings ${facts.match.currentInnings}, run rate ${facts.match.runRate.toFixed(2)}).`,

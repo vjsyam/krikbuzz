@@ -1,3 +1,4 @@
+import { dispatchJobs } from "./services/jobs.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { closeRedis, connectRedis } from "./lib/redis.js";
@@ -9,9 +10,11 @@ async function bootstrapWorker() {
   await connectRedis();
   startOutboxRelay(250);
   const workers = startWorkers();
+  const jobs = setInterval(() => void dispatchJobs(), 500);
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "Shutting down worker gracefully");
+    clearInterval(jobs);
     stopOutboxRelay();
     await Promise.allSettled(workers.map((w) => w.close()));
     await closeQueues();
@@ -25,9 +28,6 @@ async function bootstrapWorker() {
 }
 
 bootstrapWorker().catch((err) => {
-  logger.fatal(
-    { err: err instanceof Error ? err.message : String(err) },
-    "Worker bootstrap failed"
-  );
+  logger.fatal({ err: err instanceof Error ? err.message : String(err) }, "Worker bootstrap failed");
   process.exit(1);
 });

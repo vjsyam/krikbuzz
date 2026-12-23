@@ -11,6 +11,7 @@ export interface CommentaryJobData {
 }
 
 export interface SummaryJobData {
+  cycle: number;
   matchId: string;
   innings: number;
 }

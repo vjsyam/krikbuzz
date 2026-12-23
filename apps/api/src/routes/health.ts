@@ -17,7 +17,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
       (err) => {
         clearTimeout(timer);
         reject(err);
-      }
+      },
     );
   });
 }
@@ -59,6 +59,10 @@ healthRouter.get("/ready", async (_req, res) => {
   res.status(ready ? 200 : 503).json({
     status: ready ? "ready" : "degraded",
     instanceId: env.INSTANCE_ID,
+    revision:
+      (process.env.RENDER_GIT_COMMIT ?? process.env.GIT_SHA ?? "")
+        .match(/^[0-9a-f]{7,40}$/)?.[0]
+        ?.slice(0, 12) ?? null,
     checks: {
       database: dbOk ? "up" : "down",
       redis: redisOk ? "up" : "down",

@@ -97,6 +97,9 @@ export async function moderateChatMessage(rawText: string): Promise<LayeredModer
     }
   }
 
+  if (/(https?:\/\/\S+\s*){3,}|(\S{3,})(?:\s+\2){5,}/i.test(normalized)) {
+    return { allowed: false, category: "spam", provider: "rule-baseline", reason: "Repeated spam blocked" };
+  }
   const ai = getAiProvider();
   if (!ai.configured) {
     return { allowed: true, category: "clean", provider: "rule-baseline" };

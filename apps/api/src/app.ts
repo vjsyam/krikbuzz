@@ -14,7 +14,6 @@ import { chatRouter } from "./routes/chat.js";
 import { askRouter } from "./routes/ask.js";
 import { simulateRouter } from "./routes/simulate.js";
 import { pushRouter } from "./routes/push.js";
-import { cricketRouter } from "./routes/cricket.js";
 
 export function createApp() {
   const app = express();
@@ -59,7 +58,6 @@ export function createApp() {
   app.use("/api", askRouter);
   app.use("/api", simulateRouter);
   app.use("/api", pushRouter);
-  app.use("/api", cricketRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found", code: "NOT_FOUND" });

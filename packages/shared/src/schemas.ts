@@ -23,6 +23,7 @@ export const CreatePredictionSchema = z.object({
   innings: z.number().int().min(1).max(2),
   over: z.number().int().min(1).max(50),
   bucket: PredictionBucketSchema,
+  cycle: z.number().int().positive().optional(),
 });
 export type CreatePredictionInput = z.infer<typeof CreatePredictionSchema>;
 
@@ -37,13 +38,14 @@ export const AskMatchSchema = z.object({
 export type AskMatchInput = z.infer<typeof AskMatchSchema>;
 
 export const SimulateSchema = z.object({
-  action: z.enum(["start", "stop", "step", "reset_status"]).optional().default("start"),
+  action: z.enum(["start", "stop", "step", "reset_status", "new_cycle"]).optional().default("start"),
   intervalMs: z.number().int().min(250).max(15000).optional().default(2000),
   balls: z.number().int().min(1).max(120).optional(),
 });
 export type SimulateInput = z.infer<typeof SimulateSchema>;
 
 export const PushSubscriptionSchema = z.object({
+  installation: z.string().uuid().optional(),
   matchId: z.string().min(1).max(100),
   endpoint: z.string().url(),
   keys: z.object({
@@ -62,6 +64,12 @@ export interface PublicUserDTO {
 }
 
 export interface MatchDTO {
+  cycle: number;
+  cycleStart: number;
+  striker: number;
+  partner: number;
+  freeHit: boolean;
+  squads?: string[][];
   id: string;
   slug: string;
   title: string;
@@ -81,9 +89,14 @@ export interface MatchDTO {
   target: number | null;
   nextSeq: number;
   updatedAt: string;
+  simulationRunning?: boolean;
 }
 
 export interface BallDTO {
+  cycle: number;
+  nonStriker?: string | null;
+  freeHit?: boolean;
+  matchSnapshot?: MatchDTO;
   type: "ball";
   id: string;
   matchId: string;
@@ -129,6 +142,7 @@ export interface ChatMessageDTO {
 }
 
 export interface InningsSummaryDTO {
+  cycle: number;
   innings: number;
   highlights: [string, string, string];
   model: string;
@@ -139,7 +153,7 @@ export type WsServerEvent =
   | BallDTO
   | { type: "commentary"; matchId: string; seq: number; commentary: string }
   | { type: "chat"; matchId: string; message: ChatMessageDTO }
-  | { type: "leaderboard"; matchId: string; entries: LeaderboardEntryDTO[] }
+  | { type: "leaderboard"; matchId: string; cycle?: number; entries: LeaderboardEntryDTO[] }
   | {
       type: "prediction_lock";
       matchId: string;

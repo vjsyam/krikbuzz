@@ -37,6 +37,7 @@ enum PredictionStatus {
   OPEN
   LOCKED
   SETTLED
+  VOID
 }
 
 enum ModerationStatus {
@@ -59,6 +60,13 @@ model User {
 }
 
 model Match {
+  cycle             Int                @default(1)
+  cycleStart        Int                @default(1)
+  striker           Int                @default(0)
+  partner           Int                @default(1)
+  freeHit           Boolean            @default(false)
+  squads            Json?
+  @@index([status])
   id                String             @id
   slug              String             @unique
   title             String
@@ -88,6 +96,10 @@ model Match {
 }
 
 model Ball {
+  cycle        Int       @default(1)
+  nonStriker   String?
+  freeHit      Boolean   @default(false)
+  @@index([matchId, cycle, innings, over])
   id           String    @id @default(cuid())
   matchId      String
   seq          Int
@@ -115,6 +127,7 @@ model Ball {
 }
 
 model Prediction {
+  cycle Int @default(1)
   id            String           @id @default(cuid())
   matchId       String
   userId        String
@@ -129,11 +142,12 @@ model Prediction {
   match         Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([matchId, userId, innings, over])
+  @@unique([matchId, cycle, userId, innings, over])
   @@index([matchId, innings, over, status])
 }
 
 model LeaderboardEntry {
+  cycle Int @default(1)
   id               String   @id @default(cuid())
   matchId          String
   userId           String
@@ -145,7 +159,7 @@ model LeaderboardEntry {
   match            Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([matchId, userId])
+  @@unique([matchId, cycle, userId])
   @@index([matchId, points(sort: Desc), correctCount(sort: Desc)])
 }
 
@@ -164,6 +178,7 @@ model ChatMessage {
 }
 
 model InningsSummary {
+  cycle Int @default(1)
   id          String   @id @default(cuid())
   matchId     String
   innings     Int
@@ -172,7 +187,7 @@ model InningsSummary {
   generatedAt DateTime @default(now())
   match       Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
-  @@unique([matchId, innings])
+  @@unique([matchId, cycle, innings])
 }
 
 model OutboxEvent {
@@ -191,6 +206,8 @@ model OutboxEvent {
 }
 
 model PushSubscription {
+  owner     String?
+  updatedAt DateTime @default(now()) @updatedAt
   id        String   @id @default(cuid())
   userId    String?
   matchId   String
@@ -213,4 +230,49 @@ model SimulationState {
   updatedBy   String?
   updatedAt   DateTime @updatedAt
   match       Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+}
+
+
+model MatchCycle {
+  matchId String
+  cycle Int
+  score Json
+  finishedAt DateTime @default(now())
+  @@id([matchId, cycle])
+}
+
+model OverResult {
+  matchId String
+  cycle Int
+  innings Int
+  over Int
+  runs Int
+  @@id([matchId, cycle, innings, over])
+}
+
+model ProviderSyncState {
+  key String @id
+  data Json?
+  lastSuccess DateTime?
+  lastError String?
+  nextAttempt DateTime
+  @@index([nextAttempt])
+}
+
+model NotificationDelivery {
+  subscriptionId String
+  matchId String
+  seq Int
+  status String
+  attempts Int @default(1)
+  updatedAt DateTime @updatedAt
+  @@id([subscriptionId, matchId, seq])
+}
+
+model MatchFollow {
+  userId String
+  matchId String
+  title String
+  createdAt DateTime @default(now())
+  @@id([userId,matchId])
 }

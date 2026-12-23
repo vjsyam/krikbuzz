@@ -15,30 +15,26 @@ askRouter.post("/matches/:id/ask", requireAuth, async (req, res, next) => {
     const facts = await buildVerifiedMatchFacts(matchId);
     const deterministic = answerFromVerifiedFacts(input.question, facts);
 
-    // For allowlisted intents and prompt-injection/unsupported refusals,
-    // return exact verified DB facts deterministically with zero hallucinated numbers.
-    if (deterministic.grounded || deterministic.refused) {
-      res.status(200).json({
-        answer: deterministic.answer,
-        intent: deterministic.intent,
-        grounded: deterministic.grounded,
-        refused: deterministic.refused,
-        asOfSeq: deterministic.asOfSeq,
-        innings: deterministic.innings,
-        source: deterministic.source,
-        aiConfigured: getAiProvider().configured,
-      });
-      return;
+    const ai = getAiProvider();
+    let source: string = deterministic.source;
+    let answer = deterministic.answer;
+    if (ai.configured && deterministic.grounded && !deterministic.refused) {
+      const options = [
+        answer,
+        "So far, the scorecard shows this. " + answer,
+        "Here’s the latest update. " + answer,
+      ];
+      try {
+        const pick = await ai.answerMatchQuestion(input.question, JSON.stringify(options));
+        if (options.includes(pick.answer.trim())) {
+          answer = pick.answer.trim();
+          source = ai.name + "-verified-selection";
+        }
+      } catch {
+        /* The verified DB answer remains available while inference is unavailable. */
+      }
     }
-
-    res.status(200).json({
-      answer: deterministic.answer,
-      grounded: false,
-      refused: true,
-      asOfSeq: deterministic.asOfSeq,
-      innings: deterministic.innings,
-      aiConfigured: getAiProvider().configured,
-    });
+    res.json({ ...deterministic, answer, source, aiConfigured: ai.configured });
   } catch (err) {
     next(err);
   }

@@ -8,9 +8,13 @@ import { isPushConfigured } from "../services/pushService.js";
 
 export const pushRouter = Router();
 
+import { supportedPush } from "../services/pushService.js";
+const endpoint = z.string().url().max(2048).refine(supportedPush);
+const installation = z.string().uuid();
 const UnsubscribeSchema = z.object({
   matchId: z.string().min(1).max(100),
-  endpoint: z.string().url(),
+  endpoint,
+  installation,
 });
 
 pushRouter.get("/push/public-key", (_req, res) => {
@@ -22,27 +26,37 @@ pushRouter.get("/push/public-key", (_req, res) => {
 
 pushRouter.post("/push/subscribe", optionalAuth, async (req, res, next) => {
   try {
-    const input = PushSubscriptionSchema.parse(req.body);
-    const saved = await prisma.pushSubscription.upsert({
-      where: {
-        matchId_endpoint: {
-          matchId: input.matchId,
-          endpoint: input.endpoint,
-        },
-      },
-      create: {
-        matchId: input.matchId,
-        userId: req.user?.id ?? null,
-        endpoint: input.endpoint,
-        p256dh: input.keys.p256dh,
-        auth: input.keys.auth,
-      },
-      update: {
-        userId: req.user?.id ?? null,
-        p256dh: input.keys.p256dh,
-        auth: input.keys.auth,
-      },
+    const input = PushSubscriptionSchema.extend({
+      installation,
+      endpoint,
+      keys: z.object({
+        p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}=?$/),
+        auth: z.string().regex(/^[A-Za-z0-9_-]{22}(?:==)?$/),
+      }),
+    }).parse(req.body);
+    const { matchId, endpoint: address, installation: owner, keys } = input;
+    const where = { matchId, endpoint: address };
+    const saved = await prisma.$transaction(async (tx) => {
+      if (!(await tx.match.findUnique({ where: { id: matchId } }))) return "missing";
+      const row = await tx.pushSubscription.upsert({
+        where: { matchId_endpoint: where },
+        create: { ...where, ...keys, owner, userId: req.user?.id },
+        update: {},
+      });
+      if (
+        row.owner !== owner &&
+        !(row.owner === null && row.auth === keys.auth && row.p256dh === keys.p256dh)
+      )
+        return "conflict";
+      return tx.pushSubscription.update({
+        where: { id: row.id },
+        data: { owner, ...keys, userId: req.user?.id ?? null },
+      });
     });
+    if (saved === "missing" || saved === "conflict") {
+      res.status(saved === "missing" ? 404 : 409).json({ error: "Subscription unavailable" });
+      return;
+    }
     res.status(201).json({ subscribed: true, id: saved.id });
   } catch (err) {
     next(err);
@@ -56,6 +70,7 @@ pushRouter.delete("/push/unsubscribe", optionalAuth, async (req, res, next) => {
       where: {
         matchId: input.matchId,
         endpoint: input.endpoint,
+        owner: input.installation,
       },
     });
     res.status(200).json({ subscribed: false });

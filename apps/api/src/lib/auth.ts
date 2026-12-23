@@ -73,28 +73,30 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
 }
 
 export function buildSessionCookieHeader(token: string): string {
+  const isProd = env.NODE_ENV === "production";
   const attributes = [
     `${env.COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Lax",
+    isProd ? "SameSite=None" : "SameSite=Lax",
     `Max-Age=${60 * 60 * 24 * 7}`,
   ];
-  if (env.NODE_ENV === "production") {
+  if (isProd) {
     attributes.push("Secure");
   }
   return attributes.join("; ");
 }
 
 export function clearSessionCookieHeader(): string {
+  const isProd = env.NODE_ENV === "production";
   const attributes = [
     `${env.COOKIE_NAME}=`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Lax",
+    isProd ? "SameSite=None" : "SameSite=Lax",
     "Max-Age=0",
   ];
-  if (env.NODE_ENV === "production") {
+  if (isProd) {
     attributes.push("Secure");
   }
   return attributes.join("; ");

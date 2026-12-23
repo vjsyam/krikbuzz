@@ -7,9 +7,7 @@ const EnvSchema = z.object({
   INSTANCE_ID: z.string().min(1).default("api-a"),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
   CORS_ORIGIN: z.string().default("http://localhost:3000,http://localhost:8080"),
-  LOG_LEVEL: z
-    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
-    .default("info"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -24,40 +22,20 @@ const EnvSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).default("krikbuzz-live-users"),
   COOKIE_NAME: z.string().min(1).default("kb_session"),
 
-  // Primary Cricket Provider: Cricbuzz (RapidAPI)
-  CRICKET_PROVIDER: z.enum(["cricbuzz", "none"]).default("cricbuzz"),
-  CRICKET_API_ENABLED: z
-    .string()
-    .optional()
-    .default("true")
-    .transform((v) => v !== "false"),
-  CRICBUZZ_API_KEY: z.string().optional().default(""),
-  CRICBUZZ_API_HOST: z.string().default("cricbuzz-cricket.p.rapidapi.com"),
-  CRICBUZZ_API_BASE_URL: z.string().default("https://cricbuzz-cricket.p.rapidapi.com"),
-
-  // Optional Secondary Fallback: CricketData.org (CricAPI)
-  CRICAPI_ENABLED: z
-    .string()
-    .optional()
-    .default("false")
-    .transform((v) => v === "true"),
-  CRICAPI_KEY: z.string().optional().default(""),
-  CRICAPI_BASE_URL: z.string().default("https://api.cricapi.com/v1"),
-  CRICAPI_DAILY_REQUEST_BUDGET: z.coerce.number().int().min(1).max(100000).default(90),
-
-  // Polling & Quota Safeguards
-  CRICKET_LIVE_POLL_INTERVAL_MS: z.coerce.number().int().min(5000).default(15000),
-  CRICKET_DISCOVERY_POLL_INTERVAL_MS: z.coerce.number().int().min(30000).default(120000),
-  CRICKET_FIXTURE_POLL_INTERVAL_MS: z.coerce.number().int().min(60000).default(900000),
-  CRICKET_REQUEST_BUDGET_PER_MINUTE: z.coerce.number().int().min(1).default(30),
-  CRICKET_REQUEST_BUDGET_PER_HOUR: z.coerce.number().int().min(1).default(500),
-
+  // Demo Match Simulator
   DEMO_ENABLED: z
     .string()
     .optional()
     .default("true")
     .transform((v) => v !== "false"),
-  DEMO_BALL_INTERVAL_MS: z.coerce.number().int().min(500).default(2000),
+  DEMO_BALL_INTERVAL_MS: z.coerce.number().int().min(500).max(2500).default(2000),
+  COMMENTARY_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(3),
+  AI_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
+  EMBEDDED_WORKER: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((v) => v !== "false"),
 
   // AI Provider
   AI_PROVIDER: z.enum(["gemini", "groq", "none"]).default("none"),
@@ -80,4 +58,14 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+if (
+  parsed.data.NODE_ENV === "production" &&
+  (parsed.data.JWT_SECRET.length < 32 ||
+    parsed.data.CORS_ORIGIN.split(",").includes("*") ||
+    !process.env.JWT_SECRET ||
+    parsed.data.JWT_SECRET.startsWith("dev-insecure-") ||
+    parsed.data.JWT_SECRET.startsWith("change-me-"))
+) {
+  throw new Error("Use a private 32+ character JWT_SECRET and explicit CORS origins in production");
+}
 export const env: AppEnv = parsed.data;

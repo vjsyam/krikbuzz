@@ -10,6 +10,7 @@ import { BUCKET_TO_PRISMA } from "./matchService.js";
 export async function submitPrediction(params: {
   matchId: string;
   userId: string;
+  cycle?: number;
   innings: number;
   over: number;
   bucket: PredictionBucket;
@@ -23,14 +24,17 @@ export async function submitPrediction(params: {
         currentOver: number;
         currentLegalBall: number;
         status: string;
+        cycle: number;
       }>
-    >`SELECT "id", "oversLimit", "currentInnings", "currentOver", "currentLegalBall", "status" FROM "Match" WHERE "id" = ${params.matchId} FOR UPDATE`;
+    >`SELECT "id","cycle", "oversLimit", "currentInnings", "currentOver", "currentLegalBall", "status" FROM "Match" WHERE "id" = ${params.matchId} FOR UPDATE`;
 
     const match = lockedRows[0];
     if (!match) {
       throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
     }
 
+    if (params.cycle !== undefined && params.cycle !== match.cycle)
+      throw new HttpError(409, "New match cycle started", "STALE_CYCLE");
     if (match.status === "COMPLETED") {
       throw new HttpError(409, "Match is already completed", "MATCH_COMPLETED");
     }
@@ -39,7 +43,7 @@ export async function submitPrediction(params: {
       throw new HttpError(
         400,
         `Over must be between 1 and ${match.oversLimit} (1-based indexing)`,
-        "INVALID_OVER"
+        "INVALID_OVER",
       );
     }
 
@@ -47,7 +51,7 @@ export async function submitPrediction(params: {
       throw new HttpError(
         409,
         `Predictions are only accepted for the active innings (${match.currentInnings})`,
-        "INACTIVE_INNINGS"
+        "INACTIVE_INNINGS",
       );
     }
 
@@ -55,6 +59,7 @@ export async function submitPrediction(params: {
     const existingDeliveryCount = await tx.ball.count({
       where: {
         matchId: params.matchId,
+        cycle: match.cycle,
         innings: params.innings,
         over: params.over,
       },
@@ -69,14 +74,15 @@ export async function submitPrediction(params: {
       throw new HttpError(
         409,
         "Predictions for this over are locked because the over has started",
-        "OVER_LOCKED"
+        "OVER_LOCKED",
       );
     }
 
     const existing = await tx.prediction.findUnique({
       where: {
-        matchId_userId_innings_over: {
+        matchId_cycle_userId_innings_over: {
           matchId: params.matchId,
+          cycle: match.cycle,
           userId: params.userId,
           innings: params.innings,
           over: params.over,
@@ -90,13 +96,14 @@ export async function submitPrediction(params: {
         existing.status === "OPEN"
           ? "You have already submitted a prediction for this over"
           : "Prediction is already locked",
-        existing.status === "OPEN" ? "DUPLICATE_PREDICTION" : "PREDICTION_LOCKED"
+        existing.status === "OPEN" ? "DUPLICATE_PREDICTION" : "PREDICTION_LOCKED",
       );
     }
 
     const created = await tx.prediction.create({
       data: {
         matchId: params.matchId,
+        cycle: match.cycle,
         userId: params.userId,
         innings: params.innings,
         over: params.over,
@@ -108,6 +115,7 @@ export async function submitPrediction(params: {
     return {
       id: created.id,
       matchId: created.matchId,
+      cycle: created.cycle,
       userId: created.userId,
       innings: created.innings,
       over: created.over,

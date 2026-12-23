@@ -7,7 +7,7 @@ export function matchChannel(matchId: string): string {
 }
 
 export const redis = new Redis(env.REDIS_URL, {
-  maxRetriesPerRequest: null,
+  maxRetriesPerRequest: 2,
   enableReadyCheck: true,
   lazyConnect: true,
 });
@@ -29,9 +29,7 @@ redisSub.on("error", (err) => {
 export async function connectRedis(): Promise<void> {
   await Promise.all([
     redis.status === "ready" || redis.status === "connecting" ? Promise.resolve() : redis.connect(),
-    redisSub.status === "ready" || redisSub.status === "connecting"
-      ? Promise.resolve()
-      : redisSub.connect(),
+    redisSub.status === "ready" || redisSub.status === "connecting" ? Promise.resolve() : redisSub.connect(),
   ]);
 }
 

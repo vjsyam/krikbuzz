@@ -10,7 +10,7 @@ import {
 } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
 import { checkRollingRateLimit } from "../lib/rateLimit.js";
-import { requireAuth } from "../middleware/auth.js";
+import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { HttpError } from "../middleware/errorHandler.js";
 
 export const authRouter = Router();
@@ -99,6 +99,15 @@ authRouter.post("/auth/login", authRateLimit, async (req, res, next) => {
 authRouter.post("/auth/logout", (_req, res) => {
   res.setHeader("Set-Cookie", clearSessionCookieHeader());
   res.status(200).json({ ok: true });
+});
+
+authRouter.get("/auth/session", optionalAuth, async (req, res, next) => {
+  try {
+    const user = req.user && (await prisma.user.findUnique({ where: { id: req.user.id } }));
+    res.set("Cache-Control", "private, no-store").json({ user: user ? toPublicUser(user) : null });
+  } catch (err) {
+    next(err);
+  }
 });
 
 authRouter.get("/auth/me", requireAuth, async (req, res, next) => {

@@ -1,4 +1,6 @@
-import type { Prisma, PredictionBucket as PrismaPredictionBucket } from "@prisma/client";
+import { fixtures } from "./fixtures.js";
+import { generateDelivery, nextPair } from "./delivery.js";
+import type { Match, Prisma, PredictionBucket as PrismaPredictionBucket } from "@prisma/client";
 import {
   calculateRunRate,
   computeNextBallStats,
@@ -25,26 +27,14 @@ export const BUCKET_TO_PRISMA: Record<PredictionBucket, PrismaPredictionBucket> 
   "11+": "HIGH",
 };
 
-export function toMatchDTO(match: {
-  id: string;
-  slug: string;
-  title: string;
-  teamA: string;
-  teamB: string;
-  venue: string;
-  oversLimit: number;
-  status: "SCHEDULED" | "LIVE" | "INNINGS_BREAK" | "COMPLETED";
-  currentInnings: number;
-  currentOver: number;
-  currentLegalBall: number;
-  totalRuns: number;
-  totalWickets: number;
-  legalBalls: number;
-  target: number | null;
-  nextSeq: number;
-  updatedAt: Date;
-}): MatchDTO {
+export function toMatchDTO(match: Match): MatchDTO {
   return {
+    cycle: match.cycle,
+    cycleStart: match.cycleStart,
+    striker: match.striker,
+    partner: match.partner,
+    freeHit: match.freeHit,
+    squads: match.squads as string[][] | undefined,
     id: match.id,
     slug: match.slug,
     title: match.title,
@@ -68,6 +58,9 @@ export function toMatchDTO(match: {
 }
 
 export function toBallDTO(ball: {
+  cycle: number;
+  nonStriker: string | null;
+  freeHit: boolean;
   id: string;
   matchId: string;
   seq: number;
@@ -90,6 +83,9 @@ export function toBallDTO(ball: {
 }): BallDTO {
   return {
     type: "ball",
+    cycle: ball.cycle,
+    nonStriker: ball.nonStriker,
+    freeHit: ball.freeHit,
     id: ball.id,
     matchId: ball.matchId,
     seq: ball.seq,
@@ -115,14 +111,8 @@ export function toBallDTO(ball: {
 }
 
 export interface RecordBallParams {
+  scheduled?: boolean;
   matchId: string;
-  runs: number;
-  extras: number;
-  extraType: ExtraType;
-  isWicket: boolean;
-  wicketType?: string | null;
-  batter: string;
-  bowler: string;
 }
 
 export interface RecordBallResult {
@@ -140,10 +130,11 @@ export interface RecordBallResult {
  */
 export async function fetchLeaderboard(
   client: Prisma.TransactionClient | typeof prisma,
-  matchId: string
+  matchId: string,
+  cycle: number,
 ): Promise<LeaderboardEntryDTO[]> {
   const rows = await client.leaderboardEntry.findMany({
-    where: { matchId },
+    where: { matchId, cycle },
     include: { user: { select: { name: true } } },
     orderBy: [
       { points: "desc" },
@@ -151,6 +142,7 @@ export async function fetchLeaderboard(
       { adjacentCount: "desc" },
       { totalPredictions: "asc" },
       { updatedAt: "asc" },
+      { userId: "asc" },
     ],
     take: 50,
   });
@@ -163,9 +155,7 @@ export async function fetchLeaderboard(
     adjacentCount: row.adjacentCount,
     totalPredictions: row.totalPredictions,
     accuracy:
-      row.totalPredictions > 0
-        ? Number(((row.correctCount / row.totalPredictions) * 100).toFixed(1))
-        : 0,
+      row.totalPredictions > 0 ? Number(((row.correctCount / row.totalPredictions) * 100).toFixed(1)) : 0,
     rank: idx + 1,
   }));
 }
@@ -180,38 +170,61 @@ export async function fetchLeaderboard(
  *
  * ZERO AI calls occur inside this transaction.
  */
-export async function recordBall(params: RecordBallParams): Promise<RecordBallResult> {
+export async function recordBall(input: RecordBallParams): Promise<RecordBallResult | null> {
   return prisma.$transaction(async (tx) => {
     // Row-level lock on Match guarantees strictly monotonic sequence numbers across API instances
-    const lockedRows = await tx.$queryRaw<
-      Array<{
-        id: string;
-        slug: string;
-        title: string;
-        teamA: string;
-        teamB: string;
-        venue: string;
-        oversLimit: number;
-        status: "SCHEDULED" | "LIVE" | "INNINGS_BREAK" | "COMPLETED";
-        currentInnings: number;
-        currentOver: number;
-        currentLegalBall: number;
-        totalRuns: number;
-        totalWickets: number;
-        legalBalls: number;
-        target: number | null;
-        nextSeq: number;
-      }>
-    >`SELECT * FROM "Match" WHERE "id" = ${params.matchId} FOR UPDATE`;
-
-    const match = lockedRows[0];
-    if (!match) {
-      throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
-    }
-
+    const [stored] = await tx.$queryRaw<
+      Match[]
+    >`SELECT * FROM "Match" WHERE "id" = ${input.matchId} FOR UPDATE`;
+    if (!stored) throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
+    let match = stored;
+    // Lock the scheduler cursor in the same transaction as the delivery. Both
+    // gateways can poll, but only one can consume a due tick and its ball budget.
+    const [state] = await tx.$queryRaw<Array<{ running: boolean; due: boolean; targetBalls: number | null }>>`
+      SELECT "running", "targetBalls",
+        "updatedAt" + "intervalMs" * interval '1 millisecond' <= (clock_timestamp() AT TIME ZONE 'UTC') AS due
+      FROM "SimulationState" WHERE "matchId" = ${match.id} FOR UPDATE`;
+    if (input.scheduled && (!state?.running || !state.due)) return null;
     if (match.status === "COMPLETED") {
-      throw new HttpError(409, "Match is already completed", "MATCH_COMPLETED");
+      const fixture = fixtures.find((f) => f.id === match.id);
+      if (!fixture) return null;
+      await tx.matchCycle.upsert({
+        where: { matchId_cycle: { matchId: match.id, cycle: match.cycle } },
+        create: {
+          matchId: match.id,
+          cycle: match.cycle,
+          score: toMatchDTO(match) as unknown as Prisma.InputJsonValue,
+        },
+        update: {},
+      });
+      match = await tx.match.update({
+        where: { id: match.id },
+        data: {
+          ...fixture,
+          cycle: { increment: 1 },
+          cycleStart: match.nextSeq,
+          currentInnings: 1,
+          currentOver: 1,
+          currentLegalBall: 0,
+          totalRuns: 0,
+          totalWickets: 0,
+          legalBalls: 0,
+          target: null,
+          status: "LIVE",
+          striker: 0,
+          partner: 1,
+          freeHit: false,
+        },
+      });
+      await tx.outboxEvent.create({
+        data: {
+          matchId: match.id,
+          eventType: "match_cycle_started",
+          payload: { type: "match_cycle_started", matchId: match.id, cycle: match.cycle },
+        },
+      });
     }
+    const params = { ...input, ...generateDelivery(match) };
 
     const stats = computeNextBallStats(
       {
@@ -220,13 +233,14 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
         totalWickets: match.totalWickets,
         legalBalls: match.legalBalls,
         oversLimit: match.oversLimit,
+        target: match.target,
       },
       {
         runs: params.runs,
         extras: params.extras,
         extraType: params.extraType,
         isWicket: params.isWicket,
-      }
+      },
     );
 
     const seq = match.nextSeq;
@@ -237,6 +251,7 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       const lockRes = await tx.prediction.updateMany({
         where: {
           matchId: match.id,
+          cycle: match.cycle,
           innings: stats.innings,
           over: stats.over,
           status: "OPEN",
@@ -253,6 +268,7 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
             payload: {
               type: "prediction_lock",
               matchId: match.id,
+              cycle: match.cycle,
               innings: stats.innings,
               over: stats.over,
               lockedCount: lockedPredictionCount,
@@ -266,6 +282,9 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       data: {
         matchId: match.id,
         seq,
+        cycle: match.cycle,
+        freeHit: match.freeHit,
+        nonStriker: params.nonStriker,
         innings: stats.innings,
         over: stats.over,
         ballInOver: stats.ballInOver,
@@ -288,22 +307,26 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       extraType: createdBall.extraType as ExtraType,
     });
 
-    // Write transactional outbox event for immediate Redis Pub/Sub broadcast
-    await tx.outboxEvent.create({
-      data: {
-        matchId: match.id,
-        eventType: "ball",
-        payload: ballDto as unknown as Prisma.InputJsonValue,
-      },
-    });
-
-    // Settle predictions when an over completes (or innings finishes mid-over)
+    // Incomplete overs and unplayed overs are void, including a chase that ends mid-over.
     let settledPredictionCount = 0;
     let leaderboard: LeaderboardEntryDTO[] | null = null;
-    if (stats.overCompleted || stats.inningsCompleted) {
+    if (stats.inningsCompleted) {
+      await tx.prediction.updateMany({
+        where: {
+          matchId: match.id,
+          cycle: match.cycle,
+          innings: stats.innings,
+          over: { gte: stats.over + (stats.overCompleted ? 1 : 0) },
+          status: { in: ["OPEN", "LOCKED"] },
+        },
+        data: { status: "VOID", settledAt: new Date() },
+      });
+    }
+    if (stats.overCompleted) {
       const overBalls = await tx.ball.findMany({
         where: {
           matchId: match.id,
+          cycle: match.cycle,
           innings: stats.innings,
           over: stats.over,
         },
@@ -311,9 +334,19 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       });
       const runsInOver = overBalls.reduce((sum, b) => sum + b.runs + b.extras, 0);
 
+      await tx.overResult.create({
+        data: {
+          matchId: match.id,
+          cycle: match.cycle,
+          innings: stats.innings,
+          over: stats.over,
+          runs: runsInOver,
+        },
+      });
       const pendingPredictions = await tx.prediction.findMany({
         where: {
           matchId: match.id,
+          cycle: match.cycle,
           innings: stats.innings,
           over: stats.over,
           status: { in: ["OPEN", "LOCKED"] },
@@ -336,10 +369,11 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
 
         await tx.leaderboardEntry.upsert({
           where: {
-            matchId_userId: { matchId: match.id, userId: pred.userId },
+            matchId_cycle_userId: { matchId: match.id, cycle: match.cycle, userId: pred.userId },
           },
           create: {
             matchId: match.id,
+            cycle: match.cycle,
             userId: pred.userId,
             points: scored.points,
             correctCount: scored.outcome === "EXACT" ? 1 : 0,
@@ -357,7 +391,7 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       }
 
       if (settledPredictionCount > 0) {
-        leaderboard = await fetchLeaderboard(tx, match.id);
+        leaderboard = await fetchLeaderboard(tx, match.id, match.cycle);
         await tx.outboxEvent.create({
           data: {
             matchId: match.id,
@@ -366,6 +400,7 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
               type: "leaderboard",
               matchId: match.id,
               entries: leaderboard,
+              cycle: match.cycle,
             } as unknown as Prisma.InputJsonValue,
           },
         });
@@ -391,16 +426,15 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       } else {
         nextStatus = "COMPLETED";
       }
-    } else if (match.target !== null && stats.innings === 2 && stats.totalRuns >= match.target) {
-      nextStatus = "COMPLETED";
     }
 
     const updatedMatch = await tx.match.update({
       where: { id: match.id },
       data: {
+        ...nextPair(match, params, stats.overCompleted, stats.inningsCompleted),
         status: nextStatus,
         currentInnings: nextInnings,
-        currentOver: Math.floor(nextLegalBalls / 6) + 1,
+        currentOver: Math.min(match.oversLimit, Math.floor(nextLegalBalls / 6) + 1),
         currentLegalBall: nextLegalBalls % 6,
         totalRuns: nextTotalRuns,
         totalWickets: nextTotalWickets,
@@ -410,6 +444,36 @@ export async function recordBall(params: RecordBallParams): Promise<RecordBallRe
       },
     });
 
+    const exhausted = params.scheduled && state?.targetBalls === 1;
+    const running = Boolean(
+      state?.running && !exhausted && (nextStatus !== "COMPLETED" || fixtures.some((f) => f.id === match.id)),
+    );
+    if (state && (params.scheduled || nextStatus === "COMPLETED")) {
+      await tx.simulationState.update({
+        where: { matchId: match.id },
+        data: {
+          running,
+          updatedAt: new Date(),
+          targetBalls: running && state.targetBalls !== null ? state.targetBalls - 1 : null,
+        },
+      });
+    }
+    ballDto.matchSnapshot = { ...toMatchDTO(updatedMatch), simulationRunning: running };
+    await tx.outboxEvent.create({
+      data: {
+        matchId: match.id,
+        eventType: "ball",
+        payload: ballDto as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    await tx.outboxEvent.create({
+      data: {
+        matchId: match.id,
+        eventType: "delivery_jobs",
+        payload: { ballId: createdBall.id, inningsCompleted: stats.inningsCompleted },
+      },
+    });
     return {
       ball: ballDto,
       match: toMatchDTO(updatedMatch),

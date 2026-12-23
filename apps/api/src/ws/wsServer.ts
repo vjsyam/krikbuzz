@@ -9,7 +9,7 @@ import { toBallDTO } from "../services/matchService.js";
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 const MAX_REPLAY_BUFFER = 2000;
 const MAX_BUFFERED_AMOUNT = 1024 * 1024; // 1 MiB slow-consumer threshold
-const MAX_SINCE_VALUE = 10_000_000;
+const MAX_SINCE_VALUE = 2_147_483_647;
 const MATCH_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 interface BufferedEvent {
@@ -34,7 +34,7 @@ function sendRaw(client: ClientState, serialized: string): boolean {
   if (client.ws.bufferedAmount > MAX_BUFFERED_AMOUNT) {
     logger.warn(
       { matchId: client.matchId, bufferedAmount: client.ws.bufferedAmount },
-      "Disconnecting slow WebSocket consumer; client will recover via cursor replay"
+      "Disconnecting slow WebSocket consumer; client will recover via cursor replay",
     );
     removeClient(client);
     client.ws.close(1013, "Slow consumer backpressure");
@@ -59,7 +59,7 @@ function forwardToClient(client: ClientState, event: WsServerEvent, serialized: 
     if (client.buffer.length >= MAX_REPLAY_BUFFER) {
       logger.warn(
         { matchId: client.matchId },
-        "Replay buffer overflow; disconnecting client for clean cursor reconnect"
+        "Replay buffer overflow; disconnecting client for clean cursor reconnect",
       );
       removeClient(client);
       client.ws.close(1013, "Replay buffer exceeded");
@@ -72,6 +72,11 @@ function forwardToClient(client: ClientState, event: WsServerEvent, serialized: 
   if (event.type === "ball") {
     if (event.seq <= client.lastSentSeq) {
       return; // Deduplicate duplicate outbox/PubSub publication
+    }
+    if (event.seq > client.lastSentSeq + 1) {
+      // Never advance past a missing row if two concurrent outbox batches race.
+      void reconcileActiveMatches();
+      return;
     }
     if (sendRaw(client, serialized)) {
       client.lastSentSeq = event.seq;
@@ -153,6 +158,7 @@ async function reconcileActiveMatches(): Promise<void> {
     try {
       const missed = await prisma.ball.findMany({
         where: { matchId, seq: { gt: minCursor } },
+        take: 250,
         orderBy: { seq: "asc" },
       });
       if (missed.length === 0) continue;
@@ -289,29 +295,26 @@ export async function attachWebSocketServer(server: HttpServer): Promise<WebSock
       const watermark = Math.max(0, match.nextSeq - 1);
 
       // Step 3: Replay every committed ball with since < seq <= watermark in ascending order
-      const missedBalls =
-        watermark > since
-          ? await prisma.ball.findMany({
-              where: { matchId, seq: { gt: since, lte: watermark } },
-              orderBy: { seq: "asc" },
-            })
-          : [];
-
-      for (const row of missedBalls) {
-        if (ws.readyState !== WebSocket.OPEN) break;
-        const dto = toBallDTO({ ...row, extraType: row.extraType as ExtraType });
-        if (sendRaw(client, JSON.stringify(dto))) {
-          if (dto.seq > client.lastSentSeq) {
-            client.lastSentSeq = dto.seq;
-          }
+      let replayed = 0;
+      while (client.lastSentSeq < watermark && ws.readyState === WebSocket.OPEN) {
+        const page = await prisma.ball.findMany({
+          where: { matchId, seq: { gt: client.lastSentSeq, lte: watermark } },
+          orderBy: { seq: "asc" },
+          take: 250,
+        });
+        if (!page.length) throw new Error("Missing replay range");
+        for (const row of page) {
+          if (row.seq !== client.lastSentSeq + 1) throw new Error("Missing delivery");
+          if (!sendRaw(client, JSON.stringify(toBallDTO(row)))) return;
+          client.lastSentSeq = row.seq;
+          replayed++;
         }
       }
-
       sendJson(ws, {
         type: "replay_complete",
         matchId,
         lastSeq: client.lastSentSeq,
-        replayed: missedBalls.length,
+        replayed,
       });
 
       // Step 4–6: Drain buffered live events in strictly increasing sequence order, deduping
@@ -335,7 +338,7 @@ export async function attachWebSocketServer(server: HttpServer): Promise<WebSock
           since,
           err: err instanceof Error ? err.message : String(err),
         },
-        "Failed to replay missed balls on WebSocket connect"
+        "Failed to replay missed balls on WebSocket connect",
       );
       sendJson(ws, {
         type: "error",

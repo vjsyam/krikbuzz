@@ -37,37 +37,35 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
     // Rolling 10s window / 5 attempts per authenticated user (Redis Lua atomic)
     // Runs BEFORE moderation so blocked/moderated attempts count toward the limit.
     const rate = await checkRollingRateLimit({
-      key: `ratelimit:chat:${matchId}:${req.user!.id}`,
+      key: `ratelimit:chat:${req.user!.id}`,
       limit: 5,
       windowMs: 10_000,
     });
 
     if (!rate.allowed) {
       res.setHeader("Retry-After", String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
-      throw new HttpError(
-        429,
-        "Rate limit exceeded: maximum 5 messages per 10 seconds",
-        "RATE_LIMITED",
-        { retryAfterMs: rate.retryAfterMs }
-      );
+      throw new HttpError(429, "Rate limit exceeded: maximum 5 messages per 10 seconds", "RATE_LIMITED", {
+        retryAfterMs: rate.retryAfterMs,
+      });
     }
 
     // Layered moderation (fail closed with 503 if configured AI provider is unavailable)
     const moderation = await moderateChatMessage(normalizedText);
+    if (moderation.provider === "rule-baseline" && moderation.allowed) {
+      throw new HttpError(503, "AI moderation is not configured", "MODERATION_UNAVAILABLE");
+    }
     if (moderation.unavailable) {
       throw new HttpError(
         503,
         moderation.reason ?? "Moderation service temporarily unavailable",
-        "MODERATION_UNAVAILABLE"
+        "MODERATION_UNAVAILABLE",
       );
     }
     if (!moderation.allowed) {
-      throw new HttpError(
-        422,
-        moderation.reason ?? "Message blocked by moderation",
-        "MODERATION_BLOCKED",
-        { category: moderation.category, provider: moderation.provider }
-      );
+      throw new HttpError(422, moderation.reason ?? "Message blocked by moderation", "MODERATION_BLOCKED", {
+        category: moderation.category,
+        provider: moderation.provider,
+      });
     }
 
     const message = await prisma.$transaction(async (tx) => {
