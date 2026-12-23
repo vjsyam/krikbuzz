@@ -110,7 +110,8 @@ export async function sendWicketPushNotifications(params: {
           typeof err === "object" && err !== null && "statusCode" in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
-        if (statusCode === 404 || statusCode === 410) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (statusCode === 404 || statusCode === 410 || msg.includes("not valid for specified curve")) {
           await prisma.$transaction([
             prisma.pushSubscription.deleteMany({ where: { id: sub.id } }),
             prisma.notificationDelivery.update({ where, data: { status: "expired" } }),
@@ -165,14 +166,15 @@ export async function sendTestPushNotification(matchId: string) {
         typeof err === "object" && err !== null && "body" in err
           ? String((err as { body?: string }).body).slice(0, 200)
           : undefined;
-      if (statusCode === 404 || statusCode === 410) {
+      const errMsg = body || (err instanceof Error ? err.message : "Delivery failed");
+      if (statusCode === 404 || statusCode === 410 || errMsg.includes("not valid for specified curve")) {
         await prisma.pushSubscription.deleteMany({ where: { id: sub.id } });
       }
       results.push({
         id: sub.id,
         ok: false,
         statusCode,
-        error: body || (err instanceof Error ? err.message : "Delivery failed"),
+        error: errMsg,
       });
     }
   }
