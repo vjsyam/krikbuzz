@@ -13,6 +13,8 @@ import { loadOfflineSnapshot, saveOfflineSnapshot } from "@/lib/offlineCache";
 import { useMatchSocket } from "@/hooks/useMatchSocket";
 import { useMatchStore } from "@/store/useMatchStore";
 import { ScoreHeader } from "@/components/ScoreHeader";
+import { TopNav } from "@/components/TopNav";
+import { ScorecardTable } from "@/components/ScorecardTable";
 import { BallTimeline } from "@/components/BallTimeline";
 import { AnalyticsCharts } from "@/components/AnalyticsCharts";
 import { PredictionPanel } from "@/components/PredictionPanel";
@@ -140,8 +142,9 @@ export default function MatchCentrePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[var(--kb-bg)]">
       {(wsStatus === "offline" || cachedAt) && <OfflineBanner savedAt={cachedAt} />}
+      <TopNav />
 
       <ScoreHeader
         match={match}
@@ -179,6 +182,7 @@ export default function MatchCentrePage() {
           <div className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-8 space-y-5">
               <BallTimeline balls={balls} />
+              <ScorecardTable balls={balls} />
               <AnalyticsCharts balls={balls} />
               <div className="grid gap-5 md:grid-cols-2">
                 <AskMatchPanel

@@ -3,12 +3,34 @@
 @tailwind utilities;
 
 :root {
+  --kb-bg: #f7f8fa;
+  --kb-surface: #ffffff;
+  --kb-elevated: #f1f5f9;
+  --kb-accent: #087f5b;
+  --kb-accent-hover: #06694b;
+  --kb-text: #111827;
+  --kb-muted: #64748b;
+  --kb-border: #e2e8f0;
+  --kb-danger: #dc2626;
+  color-scheme: light;
+}
+
+.dark {
+  --kb-bg: #101418;
+  --kb-surface: #181d23;
+  --kb-elevated: #20262d;
+  --kb-accent: #10b981;
+  --kb-accent-hover: #34d399;
+  --kb-text: #f1f5f9;
+  --kb-muted: #94a3b8;
+  --kb-border: #303842;
+  --kb-danger: #ef4444;
   color-scheme: dark;
 }
 
 body {
-  background-color: #080d14;
-  color: #f1f5f9;
+  background-color: var(--kb-bg);
+  color: var(--kb-text);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
 }
@@ -17,7 +39,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbars for live feed panels */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -26,21 +57,16 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #233246;
+  background: var(--kb-border);
   border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #334a66;
 }
 
 @keyframes pulseLive {
   0%, 100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.45;
-    transform: scale(0.92);
+    opacity: 0.35;
   }
 }
 
