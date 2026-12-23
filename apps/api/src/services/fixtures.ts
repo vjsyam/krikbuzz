@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
 
@@ -44,7 +45,12 @@ export const fixtures = [
 export async function ensureFixtures() {
   await prisma.$transaction(async (tx) => {
     await tx.match.createMany({ data: fixtures, skipDuplicates: true });
-    for (const { id } of fixtures) {
+    for (const fixture of fixtures) {
+      const { id } = fixture;
+      await tx.match.updateMany({
+        where: { id, squads: { equals: Prisma.DbNull } },
+        data: { squads: fixture.squads },
+      });
       const intervalMs = env.DEMO_BALL_INTERVAL_MS;
       await tx.simulationState.upsert({
         where: { matchId: id },
