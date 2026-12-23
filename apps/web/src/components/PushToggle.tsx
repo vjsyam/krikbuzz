@@ -21,8 +21,12 @@ export function PushToggle({ matchId }: { matchId: string }) {
   const [hint, setHint] = useState<string | null>(null);
 
   const handleToggle = async () => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-      setHint("Push notifications are not supported in this browser.");
+    if (
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
+      setHint("Push notifications are not supported in this browser");
       return;
     }
 
@@ -33,13 +37,13 @@ export function PushToggle({ matchId }: { matchId: string }) {
         "/api/push/public-key"
       );
       if (!keyRes.configured || !keyRes.publicKey) {
-        setHint("Push server keys (VAPID) are not configured.");
+        setHint("Push server keys (VAPID) are not configured");
         return;
       }
 
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
-        setHint("Notification permission denied.");
+        setHint("Notification permission denied");
         return;
       }
 
@@ -63,9 +67,9 @@ export function PushToggle({ matchId }: { matchId: string }) {
       });
 
       setSubscribed(true);
-      setHint("Wicket alerts enabled.");
+      setHint("Wicket alerts enabled");
     } catch {
-      setHint("Could not subscribe to wicket alerts.");
+      setHint("Could not subscribe to wicket alerts");
     } finally {
       setBusy(false);
     }
@@ -78,14 +82,14 @@ export function PushToggle({ matchId }: { matchId: string }) {
       onClick={handleToggle}
       title={hint ?? (subscribed ? "Wicket alerts enabled" : "Enable wicket push alerts")}
       aria-label={subscribed ? "Wicket alerts enabled" : "Enable wicket push alerts"}
-      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+      className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--kb-accent)] ${
         subscribed
-          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-          : "border-stadium-border bg-stadium-surface text-slate-300 hover:text-white"
+          ? "border-[var(--kb-accent)]/40 bg-[var(--kb-accent)]/15 text-[var(--kb-accent)]"
+          : "border-[var(--kb-border)] bg-[var(--kb-surface)] text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
       }`}
     >
       {subscribed ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-      <span className="hidden md:inline">{subscribed ? "Alerts On" : "Wicket Alerts"}</span>
+      <span className="hidden md:inline">{subscribed ? "Alerts on" : "Wicket alerts"}</span>
     </button>
   );
 }

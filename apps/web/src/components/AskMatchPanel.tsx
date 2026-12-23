@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Mic, MicOff, Sparkles, Volume2, Send } from "lucide-react";
+import { Mic, MicOff, Volume2, Send } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 
 interface AskMatchPanelProps {
@@ -38,13 +38,20 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
+const SUGGESTIONS = [
+  "Current score",
+  "Top scorer",
+  "Most wickets",
+  "Last wicket",
+];
+
 export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelProps) {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [answer, setAnswer] = useState<{
     text: string;
-    grounded?: boolean;
     refused?: boolean;
+    asOfSeq?: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -74,8 +81,8 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     try {
       const res = await apiFetch<{
         answer: string;
-        grounded?: boolean;
         refused?: boolean;
+        asOfSeq?: number;
       }>(
         `/api/matches/${encodeURIComponent(matchId)}/ask`,
         {
@@ -86,11 +93,11 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
       );
       setAnswer({
         text: res.answer,
-        grounded: res.grounded,
         refused: res.refused,
+        asOfSeq: res.asOfSeq,
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to query match analyst");
+      setError(err instanceof ApiError ? err.message : "Failed to query match facts");
     } finally {
       setLoading(false);
     }
@@ -101,7 +108,6 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     void askQuestion(question);
   };
 
-  // Bonus B3: Voice input via Web Speech API
   const toggleVoice = () => {
     const win = window as SpeechWindow;
     const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
@@ -121,14 +127,14 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
     recognition.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript?.trim();
       if (transcript) {
-        // Place transcript in editable input so user confirms before sending
+        // User reviews and confirms editable transcript before submitting
         setQuestion(transcript);
         setError(null);
       }
     };
     recognition.onerror = () => {
       setListening(false);
-      setError("Voice capture failed or was denied by the browser.");
+      setError("Microphone access denied or unavailable");
     };
     recognition.onend = () => {
       setListening(false);
@@ -142,47 +148,56 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
   const speakAnswer = () => {
     if (!answer || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(answer.text);
-    utterance.rate = 1;
-    window.speechSynthesis.speak(utterance);
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer.text));
   };
 
   return (
     <section
-      className="rounded-xl border border-stadium-border bg-stadium-surface p-4"
-      aria-label="Ask the Match AI"
+      className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] p-4"
+      aria-label="Ask the Match"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-white">Ask the Match</h2>
-        </div>
-        <span className="text-[11px] text-stadium-muted">Grounded in DB facts · Voice ready</span>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-[var(--kb-text)]">Ask the Match</h2>
+        <span className="text-[11px] text-[var(--kb-muted)]">
+          {speechSupported ? "Voice ready" : "Text query"}
+        </span>
       </div>
 
-      <p className="mt-1.5 text-xs text-stadium-muted">
-        Ask about score, overs, top scorer, or wickets. Unsupported questions are safely refused.
-      </p>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {SUGGESTIONS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => {
+              setQuestion(s);
+              void askQuestion(s);
+            }}
+            className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-2 py-1 text-[11px] text-[var(--kb-muted)] hover:text-[var(--kb-text)] transition-colors duration-150"
+          >
+            {s}
+          </button>
+        ))}
+      </div>
 
       <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
         <input
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="e.g. Who has scored the most runs?"
-          aria-label="Ask a question about this match"
-          className="flex-1 rounded-lg border border-stadium-border bg-stadium-bg px-3 py-2 text-sm text-slate-100 placeholder:text-stadium-muted focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          placeholder="Ask about score, overs, or wickets"
+          aria-label="Ask a match question"
+          className="flex-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder:text-[var(--kb-muted)] focus:border-[var(--kb-accent)] focus:outline-none"
         />
         {speechSupported && (
           <button
             type="button"
             onClick={toggleVoice}
-            aria-label={listening ? "Stop voice input" : "Ask with voice"}
-            title={listening ? "Stop listening" : "Ask with voice"}
-            className={`inline-flex items-center justify-center rounded-lg border px-3 py-2 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+            aria-label={listening ? "Stop voice input" : "Start voice input"}
+            title={listening ? "Stop listening" : "Voice input"}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-md border transition-colors duration-150 ${
               listening
-                ? "border-rose-400 bg-rose-500/20 text-rose-200 animate-pulse"
-                : "border-stadium-border bg-stadium-elevated text-slate-200 hover:border-emerald-500/50"
+                ? "border-[var(--kb-danger)] bg-[var(--kb-danger)]/15 text-[var(--kb-danger)]"
+                : "border-[var(--kb-border)] bg-[var(--kb-bg)] text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
             }`}
           >
             {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -192,39 +207,44 @@ export function AskMatchPanel({ matchId, token, onRequireAuth }: AskMatchPanelPr
           type="submit"
           disabled={loading}
           aria-label="Submit question"
-          className="inline-flex items-center justify-center rounded-lg bg-emerald-500 px-3 py-2 text-stadium-bg hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--kb-accent)] text-white hover:opacity-90 disabled:opacity-50"
         >
           <Send className="h-4 w-4" />
         </button>
       </form>
 
       {error && (
-        <p className="mt-2.5 text-xs text-rose-300" role="alert">
+        <p className="mt-2 text-xs text-[var(--kb-danger)]" role="alert">
           {error}
         </p>
       )}
-
       {loading && (
-        <p className="mt-3 text-xs text-stadium-muted">Checking verified match data...</p>
+        <p className="mt-2.5 text-xs text-[var(--kb-muted)]">Checking verified match facts...</p>
       )}
 
       {answer && (
         <div
-          className={`mt-3 rounded-lg border p-3 text-sm leading-relaxed ${
+          className={`mt-3 rounded-md border p-3 text-xs leading-relaxed ${
             answer.refused
-              ? "border-amber-500/30 bg-amber-500/10 text-amber-100"
-              : "border-emerald-500/25 bg-emerald-500/10 text-slate-100"
+              ? "border-amber-500/30 bg-amber-500/10 text-[var(--kb-text)]"
+              : "border-[var(--kb-border)] bg-[var(--kb-bg)] text-[var(--kb-text)]"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <p>{answer.text}</p>
+            <div>
+              <p>{answer.text}</p>
+              {typeof answer.asOfSeq === "number" && (
+                <p className="mt-1 text-[10px] text-[var(--kb-muted)] tabular-nums">
+                  Verified as of seq #{answer.asOfSeq}
+                </p>
+              )}
+            </div>
             {typeof window !== "undefined" && "speechSynthesis" in window && (
               <button
                 type="button"
                 onClick={speakAnswer}
-                className="shrink-0 rounded p-1 text-stadium-muted hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                className="shrink-0 rounded p-1 text-[var(--kb-muted)] hover:text-[var(--kb-text)]"
                 aria-label="Read answer aloud"
-                title="Read answer aloud"
               >
                 <Volume2 className="h-4 w-4" />
               </button>

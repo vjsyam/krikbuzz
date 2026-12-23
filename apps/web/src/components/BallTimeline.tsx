@@ -1,30 +1,47 @@
 "use client";
 
 import type { BallDTO } from "@krikbuzz/shared";
-import { Radio, Sparkles } from "lucide-react";
 
 function ballBadge(ball: BallDTO): { label: string; className: string } {
   if (ball.isWicket) {
-    return { label: "W", className: "bg-rose-500 text-white border-rose-400" };
+    return {
+      label: "W",
+      className: "bg-[var(--kb-danger)] text-white border-[var(--kb-danger)]",
+    };
   }
   if (ball.extraType === "WIDE") {
-    return { label: "WD", className: "bg-amber-500/20 text-amber-300 border-amber-500/40" };
+    return {
+      label: "WD",
+      className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40",
+    };
   }
   if (ball.extraType === "NO_BALL") {
-    return { label: "NB", className: "bg-amber-500/20 text-amber-300 border-amber-500/40" };
+    return {
+      label: "NB",
+      className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40",
+    };
   }
   if (ball.runs === 6) {
-    return { label: "6", className: "bg-emerald-500 text-stadium-bg border-emerald-400" };
+    return {
+      label: "6",
+      className: "bg-[var(--kb-accent)] text-white border-[var(--kb-accent)]",
+    };
   }
   if (ball.runs === 4) {
-    return { label: "4", className: "bg-sky-500/25 text-sky-300 border-sky-400/50" };
+    return {
+      label: "4",
+      className: "bg-sky-600/15 text-sky-700 dark:text-sky-300 border-sky-500/40",
+    };
   }
   if (ball.runs === 0 && ball.extras === 0) {
-    return { label: "•", className: "bg-slate-800 text-slate-400 border-slate-700" };
+    return {
+      label: "0",
+      className: "bg-[var(--kb-elevated)] text-[var(--kb-muted)] border-[var(--kb-border)]",
+    };
   }
   return {
     label: String(ball.runs + ball.extras),
-    className: "bg-stadium-elevated text-slate-100 border-stadium-border",
+    className: "bg-[var(--kb-elevated)] text-[var(--kb-text)] border-[var(--kb-border)]",
   };
 }
 
@@ -33,29 +50,27 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
 
   return (
     <section
-      className="rounded-xl border border-stadium-border bg-stadium-surface overflow-hidden"
+      className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] overflow-hidden"
       aria-label="Ball-by-ball commentary"
     >
-      <div className="flex items-center justify-between border-b border-stadium-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Radio className="h-4 w-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-white">Ball-by-Ball Live Feed</h2>
-        </div>
-        <span className="text-xs text-stadium-muted tabular-nums">{balls.length} deliveries</span>
+      <div className="flex items-center justify-between border-b border-[var(--kb-border)] px-4 py-3">
+        <h2 className="text-sm font-medium text-[var(--kb-text)]">Commentary</h2>
+        <span className="text-xs text-[var(--kb-muted)] tabular-nums">
+          {balls.length} deliveries
+        </span>
       </div>
 
-      {/* Quick strip of latest 12 deliveries */}
       {recent.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-stadium-border/70 bg-stadium-bg/50 px-4 py-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[var(--kb-border)] bg-[var(--kb-bg)] px-4 py-2.5">
           {recent
-            .slice(0, 12)
+            .slice(0, 14)
             .reverse()
             .map((ball) => {
               const badge = ballBadge(ball);
               return (
                 <div
                   key={ball.seq}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold tabular-nums ${badge.className}`}
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-medium tabular-nums ${badge.className}`}
                   title={`Seq #${ball.seq} · ${ball.over - 1}.${ball.ballInOver}`}
                 >
                   {badge.label}
@@ -67,55 +82,55 @@ export function BallTimeline({ balls }: { balls: BallDTO[] }) {
 
       {recent.length === 0 ? (
         <div className="px-4 py-12 text-center">
-          <p className="text-sm font-medium text-slate-300">No deliveries recorded yet</p>
-          <p className="mt-1 text-xs text-stadium-muted">
-            Once an admin starts the match simulator, balls stream here in strict sequence order.
+          <p className="text-sm font-medium text-[var(--kb-text)]">No deliveries recorded yet</p>
+          <p className="mt-1 text-xs text-[var(--kb-muted)]">
+            Start the simulator from the admin controls to stream live deliveries.
           </p>
         </div>
       ) : (
-        <ul className="max-h-[460px] divide-y divide-stadium-border/60 overflow-y-auto">
+        <ul className="max-h-[460px] divide-y divide-[var(--kb-border)] overflow-y-auto">
           {recent.map((ball) => {
             const badge = ballBadge(ball);
             return (
-              <li key={ball.seq} className="px-4 py-3 hover:bg-stadium-elevated/40 transition-colors">
+              <li
+                key={ball.seq}
+                className="px-4 py-3 hover:bg-[var(--kb-elevated)]/60 transition-colors duration-150"
+              >
                 <div className="flex items-start gap-3">
-                  <div className="flex flex-col items-center gap-1 pt-0.5">
+                  <div className="flex w-9 shrink-0 flex-col items-center gap-1 pt-0.5">
                     <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-full border text-xs font-bold tabular-nums ${badge.className}`}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs font-medium tabular-nums ${badge.className}`}
                     >
                       {badge.label}
                     </span>
-                    <span className="text-[11px] font-medium text-stadium-muted tabular-nums">
+                    <span className="text-[11px] text-[var(--kb-muted)] tabular-nums">
                       {ball.over - 1}.{ball.ballInOver}
                     </span>
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-medium text-slate-100">
+                      <p className="text-sm font-medium text-[var(--kb-text)]">
                         {ball.bowler} to {ball.batter}
                         {ball.isWicket && (
-                          <span className="ml-2 rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-rose-300">
-                            OUT ({ball.wicketType ?? "wicket"})
+                          <span className="ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium bg-[var(--kb-danger)]/15 text-[var(--kb-danger)]">
+                            Wicket · {ball.wicketType ?? "out"}
                           </span>
                         )}
                       </p>
-                      <span className="text-xs text-stadium-muted tabular-nums">
-                        #{ball.seq} · {ball.totalRuns}/{ball.totalWickets}
+                      <span className="text-xs text-[var(--kb-muted)] tabular-nums">
+                        {ball.totalRuns}/{ball.totalWickets} · #{ball.seq}
                       </span>
                     </div>
 
-                    {ball.commentary ? (
-                      <p className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-slate-300">
-                        <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>{ball.commentary}</span>
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs text-stadium-muted">
-                        {ball.runs + ball.extras} run{ball.runs + ball.extras === 1 ? "" : "s"}
-                        {ball.extraType !== "NONE" ? ` (${ball.extraType.toLowerCase().replace("_", " ")})` : ""}
-                      </p>
-                    )}
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--kb-muted)]">
+                      {ball.commentary ??
+                        `${ball.runs + ball.extras} run${ball.runs + ball.extras === 1 ? "" : "s"}${
+                          ball.extraType !== "NONE"
+                            ? ` (${ball.extraType.toLowerCase().replace("_", " ")})`
+                            : ""
+                        }`}
+                    </p>
                   </div>
                 </div>
               </li>

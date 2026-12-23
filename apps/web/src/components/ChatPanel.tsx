@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, MessageSquare, Send, ShieldAlert } from "lucide-react";
+import { ArrowDown, Send, AlertCircle } from "lucide-react";
 import type { ChatMessageDTO } from "@krikbuzz/shared";
 import { apiFetch, ApiError } from "@/lib/api";
 
@@ -25,11 +25,8 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    nearBottomRef.current = distanceFromBottom < 48;
-    if (nearBottomRef.current) {
-      setHasNewMessages(false);
-    }
+    nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (nearBottomRef.current) setHasNewMessages(false);
   };
 
   useEffect(() => {
@@ -77,9 +74,9 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
       if (err instanceof ApiError && err.status === 422) {
         setError(`Blocked by moderation: ${err.message}`);
       } else if (err instanceof ApiError && err.status === 429) {
-        setError("Rate limited: maximum 5 messages per 10 seconds.");
+        setError("Rate limit reached: maximum 5 messages per 10 seconds");
       } else if (err instanceof ApiError && err.status === 503) {
-        setError("Moderation is temporarily unavailable. Please try again shortly.");
+        setError("Moderation is temporarily unavailable");
       } else if (err instanceof ApiError) {
         setError(err.message);
       } else {
@@ -92,41 +89,42 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
 
   return (
     <section
-      className="relative flex h-[460px] flex-col rounded-xl border border-stadium-border bg-stadium-surface overflow-hidden"
-      aria-label="Live match chat"
+      className="relative flex h-[440px] flex-col rounded-lg border border-[var(--kb-border)] bg-[var(--kb-surface)] overflow-hidden"
+      aria-label="Fan chat"
     >
-      <div className="flex items-center justify-between border-b border-stadium-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-sky-400" />
-          <h2 className="text-sm font-semibold text-white">Fan Chat</h2>
-        </div>
-        <span className="text-[11px] text-stadium-muted">5 msgs / 10s · Moderated</span>
+      <div className="flex items-center justify-between border-b border-[var(--kb-border)] px-4 py-3">
+        <h2 className="text-sm font-medium text-[var(--kb-text)]">Fan chat</h2>
+        <span className="text-[11px] text-[var(--kb-muted)]">5 / 10s · Moderated</span>
       </div>
 
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5"
+        className="flex-1 overflow-y-auto px-4 py-3 space-y-2"
         aria-live="polite"
       >
         {messages.length === 0 ? (
-          <p className="py-12 text-center text-xs text-stadium-muted">
-            No messages yet. Share your take on the match!
+          <p className="py-12 text-center text-xs text-[var(--kb-muted)]">
+            No messages yet
           </p>
         ) : (
           messages.map((msg) => (
-            <div key={msg.id} className="rounded-lg bg-stadium-elevated/60 px-3 py-2">
+            <div
+              key={msg.id}
+              className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2"
+            >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-semibold text-emerald-300">{msg.userName}</span>
-                <span className="text-[10px] text-stadium-muted tabular-nums">
+                <span className="text-xs font-medium text-[var(--kb-accent)]">
+                  {msg.userName}
+                </span>
+                <span className="text-[10px] text-[var(--kb-muted)] tabular-nums">
                   {new Date(msg.createdAt).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
                 </span>
               </div>
-              {/* Rendered strictly as plain text (XSS-safe) */}
-              <p className="mt-0.5 text-sm text-slate-100 break-words whitespace-pre-wrap">
+              <p className="mt-0.5 text-sm text-[var(--kb-text)] break-words whitespace-pre-wrap">
                 {msg.text}
               </p>
             </div>
@@ -138,7 +136,7 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold text-stadium-bg shadow-lg hover:bg-emerald-400"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md bg-[var(--kb-accent)] px-3 py-1 text-xs font-medium text-white shadow"
         >
           <ArrowDown className="h-3 w-3" />
           New messages
@@ -147,37 +145,37 @@ export function ChatPanel({ matchId, token, messages, onRequireAuth }: ChatPanel
 
       {error && (
         <div
-          className="mx-3 mb-2 flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-xs text-rose-200"
+          className="mx-3 mb-2 flex items-start gap-1.5 rounded-md border border-[var(--kb-danger)]/30 bg-[var(--kb-danger)]/10 px-2.5 py-2 text-xs text-[var(--kb-danger)]"
           role="alert"
         >
-          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      <form onSubmit={handleSend} className="border-t border-stadium-border p-3 space-y-1.5">
+      <form onSubmit={handleSend} className="border-t border-[var(--kb-border)] p-3 space-y-1.5">
         <div className="flex gap-2">
           <input
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_LENGTH}
-            placeholder={token ? "Write a message..." : "Sign in to join chat..."}
+            placeholder={token ? "Write a message" : "Sign in to chat"}
             aria-label="Chat message"
-            className="flex-1 rounded-lg border border-stadium-border bg-stadium-bg px-3 py-2 text-sm text-slate-100 placeholder:text-stadium-muted focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="flex-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder:text-[var(--kb-muted)] focus:border-[var(--kb-accent)] focus:outline-none"
           />
           <button
             type="submit"
             disabled={sending}
             aria-label="Send message"
-            className="inline-flex items-center justify-center rounded-lg bg-emerald-500 px-3 py-2 text-stadium-bg hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--kb-accent)] text-white hover:opacity-90 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex items-center justify-between px-0.5 text-[10px] text-stadium-muted">
-          <span>Plain text only (no HTML)</span>
-          <span className={text.length >= 280 ? "text-amber-300 tabular-nums" : "tabular-nums"}>
+        <div className="flex items-center justify-between px-0.5 text-[10px] text-[var(--kb-muted)]">
+          <span>Plain text only</span>
+          <span className="tabular-nums">
             {text.length}/{MAX_LENGTH}
           </span>
         </div>
