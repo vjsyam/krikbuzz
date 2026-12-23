@@ -1,0 +1,88 @@
+{
+  "test": "demo",
+  "started": "2026-12-23T11:02:01.653Z",
+  "durationMs": 207543,
+  "gateways": [
+    "127.0.0.1:4301",
+    "127.0.0.1:4302"
+  ],
+  "baseline": 965,
+  "last": 1065,
+  "generated": 100,
+  "ready": true,
+  "connections": 60,
+  "clients": 50,
+  "expected": 5000,
+  "received": 5000,
+  "missing": 0,
+  "duplicates": 0,
+  "unordered": 0,
+  "errors": 0,
+  "liveSamples": 4950,
+  "recovery": [
+    {
+      "client": 0,
+      "ms": 8,
+      "balls": 5
+    },
+    {
+      "client": 1,
+      "ms": 8,
+      "balls": 5
+    },
+    {
+      "client": 2,
+      "ms": 49,
+      "balls": 5
+    },
+    {
+      "client": 3,
+      "ms": 8,
+      "balls": 5
+    },
+    {
+      "client": 4,
+      "ms": 8,
+      "balls": 5
+    },
+    {
+      "client": 5,
+      "ms": 72,
+      "balls": 5
+    },
+    {
+      "client": 6,
+      "ms": 48,
+      "balls": 5
+    },
+    {
+      "client": 7,
+      "ms": 80,
+      "balls": 5
+    },
+    {
+      "client": 8,
+      "ms": 63,
+      "balls": 5
+    },
+    {
+      "client": 9,
+      "ms": 79,
+      "balls": 5
+    }
+  ],
+  "maxBallIntervalMs": 2131,
+  "latencyMs": {
+    "min": 2,
+    "median": 8,
+    "p95": 18,
+    "p99": 77,
+    "max": 81
+  },
+  "driverCpuMicros": {
+    "user": 937000,
+    "system": 266000
+  },
+  "driverRss": 45821952,
+  "pass": true
+}
