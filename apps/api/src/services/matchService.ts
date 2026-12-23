@@ -145,7 +145,13 @@ export async function fetchLeaderboard(
   const rows = await client.leaderboardEntry.findMany({
     where: { matchId },
     include: { user: { select: { name: true } } },
-    orderBy: [{ points: "desc" }, { correctCount: "desc" }, { updatedAt: "asc" }],
+    orderBy: [
+      { points: "desc" },
+      { correctCount: "desc" },
+      { adjacentCount: "desc" },
+      { totalPredictions: "asc" },
+      { updatedAt: "asc" },
+    ],
     take: 50,
   });
 
@@ -156,6 +162,10 @@ export async function fetchLeaderboard(
     correctCount: row.correctCount,
     adjacentCount: row.adjacentCount,
     totalPredictions: row.totalPredictions,
+    accuracy:
+      row.totalPredictions > 0
+        ? Number(((row.correctCount / row.totalPredictions) * 100).toFixed(1))
+        : 0,
     rank: idx + 1,
   }));
 }

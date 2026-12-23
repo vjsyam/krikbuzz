@@ -3,6 +3,10 @@ import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { BUCKET_TO_PRISMA } from "./matchService.js";
 
+/**
+ * Synchronizes on the same Match row lock (`FOR UPDATE`) used by the delivery pipeline
+ * so a prediction can never be accepted concurrently after the first delivery attempt.
+ */
 export async function submitPrediction(params: {
   matchId: string;
   userId: string;
@@ -11,26 +15,55 @@ export async function submitPrediction(params: {
   bucket: PredictionBucket;
 }) {
   return prisma.$transaction(async (tx) => {
-    const match = await tx.match.findUnique({ where: { id: params.matchId } });
+    const lockedRows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        oversLimit: number;
+        currentInnings: number;
+        currentOver: number;
+        currentLegalBall: number;
+        status: string;
+      }>
+    >`SELECT "id", "oversLimit", "currentInnings", "currentOver", "currentLegalBall", "status" FROM "Match" WHERE "id" = ${params.matchId} FOR UPDATE`;
+
+    const match = lockedRows[0];
     if (!match) {
       throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
     }
 
-    if (params.over > match.oversLimit) {
+    if (match.status === "COMPLETED") {
+      throw new HttpError(409, "Match is already completed", "MATCH_COMPLETED");
+    }
+
+    if (params.over < 1 || params.over > match.oversLimit) {
       throw new HttpError(
         400,
-        `Over must be between 1 and ${match.oversLimit}`,
+        `Over must be between 1 and ${match.oversLimit} (1-based indexing)`,
         "INVALID_OVER"
       );
     }
 
-    // Cannot predict for an innings/over that has already started or completed
+    if (params.innings !== match.currentInnings) {
+      throw new HttpError(
+        409,
+        `Predictions are only accepted for the active innings (${match.currentInnings})`,
+        "INACTIVE_INNINGS"
+      );
+    }
+
+    // Check if any delivery attempt (including a wide or no-ball) already exists for this over
+    const existingDeliveryCount = await tx.ball.count({
+      where: {
+        matchId: params.matchId,
+        innings: params.innings,
+        over: params.over,
+      },
+    });
+
     const overHasStarted =
-      params.innings < match.currentInnings ||
-      (params.innings === match.currentInnings && params.over < match.currentOver) ||
-      (params.innings === match.currentInnings &&
-        params.over === match.currentOver &&
-        match.currentLegalBall > 0);
+      existingDeliveryCount > 0 ||
+      params.over < match.currentOver ||
+      (params.over === match.currentOver && match.currentLegalBall > 0);
 
     if (overHasStarted) {
       throw new HttpError(
@@ -52,13 +85,12 @@ export async function submitPrediction(params: {
     });
 
     if (existing) {
-      if (existing.status !== "OPEN") {
-        throw new HttpError(409, "Prediction is already locked", "PREDICTION_LOCKED");
-      }
       throw new HttpError(
         409,
-        "You have already submitted a prediction for this over",
-        "DUPLICATE_PREDICTION"
+        existing.status === "OPEN"
+          ? "You have already submitted a prediction for this over"
+          : "Prediction is already locked",
+        existing.status === "OPEN" ? "DUPLICATE_PREDICTION" : "PREDICTION_LOCKED"
       );
     }
 

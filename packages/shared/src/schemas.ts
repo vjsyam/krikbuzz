@@ -115,6 +115,7 @@ export interface LeaderboardEntryDTO {
   correctCount: number;
   adjacentCount: number;
   totalPredictions: number;
+  accuracy: number;
   rank: number;
 }
 
