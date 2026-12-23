@@ -3,13 +3,10 @@ import { z } from "zod";
 import { PushSubscriptionSchema } from "@krikbuzz/shared";
 import { env } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
-import { optionalAuth } from "../middleware/auth.js";
-import { isPushConfigured } from "../services/pushService.js";
-
-export const pushRouter = Router();
-
-import { supportedPush } from "../services/pushService.js";
+import { optionalAuth, requireAdmin } from "../middleware/auth.js";
+import { isPushConfigured, sendTestPushNotification, supportedPush } from "../services/pushService.js";
 const endpoint = z.string().url().max(2048).refine(supportedPush);
+export const pushRouter = Router();
 const installation = z.string().uuid();
 const UnsubscribeSchema = z.object({
   matchId: z.string().min(1).max(100),
@@ -74,6 +71,16 @@ pushRouter.delete("/push/unsubscribe", optionalAuth, async (req, res, next) => {
       },
     });
     res.status(200).json({ subscribed: false });
+  } catch (err) {
+    next(err);
+  }
+});
+
+pushRouter.post("/push/test", requireAdmin, async (req, res, next) => {
+  try {
+    const { matchId } = z.object({ matchId: z.string().min(1).max(100).default("demo") }).parse(req.body ?? {});
+    const report = await sendTestPushNotification(matchId);
+    res.status(200).json(report);
   } catch (err) {
     next(err);
   }

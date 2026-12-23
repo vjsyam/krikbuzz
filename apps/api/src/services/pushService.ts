@@ -127,3 +127,54 @@ export async function sendWicketPushNotifications(params: {
   if (attempts.some((a) => a.status === "rejected")) throw new Error("Web Push retry required");
   return sent;
 }
+
+export async function sendTestPushNotification(matchId: string) {
+  if (!pushConfigured) {
+    return { configured: false, subscriptions: 0, sent: 0, results: [] };
+  }
+  const subscriptions = await prisma.pushSubscription.findMany({ where: { matchId } });
+  const payload = JSON.stringify({
+    type: "wicket",
+    matchId,
+    seq: Date.now(),
+    title: "Krikbuzz Live · Test alert",
+    body: "Web Push is working on this browser.",
+    url: `/matches/${encodeURIComponent(matchId)}`,
+  });
+  const results: Array<{ id: string; ok: boolean; statusCode?: number; error?: string }> = [];
+  let sent = 0;
+  for (const sub of subscriptions) {
+    if (!supportedPush(sub.endpoint)) {
+      results.push({ id: sub.id, ok: false, error: "Unsupported push endpoint host" });
+      continue;
+    }
+    try {
+      const resp = await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        payload,
+        { TTL: 60, timeout: 8000 },
+      );
+      sent += 1;
+      results.push({ id: sub.id, ok: true, statusCode: resp.statusCode });
+    } catch (err) {
+      const statusCode =
+        typeof err === "object" && err !== null && "statusCode" in err
+          ? Number((err as { statusCode?: number }).statusCode)
+          : undefined;
+      const body =
+        typeof err === "object" && err !== null && "body" in err
+          ? String((err as { body?: string }).body).slice(0, 200)
+          : undefined;
+      if (statusCode === 404 || statusCode === 410) {
+        await prisma.pushSubscription.deleteMany({ where: { id: sub.id } });
+      }
+      results.push({
+        id: sub.id,
+        ok: false,
+        statusCode,
+        error: body || (err instanceof Error ? err.message : "Delivery failed"),
+      });
+    }
+  }
+  return { configured: true, subscriptions: subscriptions.length, sent, results };
+}
