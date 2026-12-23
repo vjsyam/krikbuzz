@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile=false
+
+      - name: Generate Prisma client
+        run: pnpm --filter @krikbuzz/api db:generate
+
+      - name: Build shared package
+        run: pnpm --filter @krikbuzz/shared build
+
+      - name: Typecheck & lint
+        run: pnpm run typecheck
+
+      - name: Run unit & API tests
+        run: pnpm run test
+
+      - name: Build API and Web
+        run: pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/web build

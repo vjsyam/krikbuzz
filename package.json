@@ -1,0 +1,22 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel -r run dev",
+    "build": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/api build && pnpm --filter @krikbuzz/web build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "pnpm -r run lint",
+    "test": "pnpm --filter @krikbuzz/shared test && pnpm --filter @krikbuzz/api test",
+    "db:generate": "pnpm --filter @krikbuzz/api db:generate",
+    "db:push": "pnpm --filter @krikbuzz/api db:push",
+    "db:seed": "pnpm --filter @krikbuzz/api db:seed"
+  },
+  "devDependencies": {
+    "typescript": "5.7.3"
+  }
+}
