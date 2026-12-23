@@ -1,4 +1,3 @@
-
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
 
@@ -61,13 +60,6 @@ export async function ensureFixtures() {
         where: { matchId: id },
         create: { matchId: id, running: true, intervalMs },
         update: {},
-      });
-      await tx.simulationState.updateMany({
-        where: {
-          matchId: id,
-          OR: [{ running: false }, { intervalMs: { not: intervalMs } }, { targetBalls: { not: null } }],
-        },
-        data: { running: true, intervalMs, targetBalls: null },
       });
     }
   });

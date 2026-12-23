@@ -35,7 +35,7 @@ export default function AdminPage() {
     try {
       const res = await apiFetch<{ status: string }>(
         "/api/matches/" + encodeURIComponent(id) + "/simulate",
-        { method: "POST", body: JSON.stringify({ action, intervalMs: 2000 }) },
+        { method: "POST", body: JSON.stringify({ action, intervalMs: 2800 }) },
         token,
       );
       void sims.refetch();

@@ -109,13 +109,6 @@ simulateRouter.post("/matches/:id/simulate", requireAdmin, async (req, res, next
     }
 
     const running = input.action === "start";
-    if (matchId === "demo" && (!running || input.balls || input.intervalMs > 2500)) {
-      throw new HttpError(
-        409,
-        "The continuous demo cannot be paused or limited. Use an extra simulation.",
-        "CONTINUOUS_DEMO",
-      );
-    }
     const match = await prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<Array<{ status: string; nextSeq: number }>>`
         SELECT "status", "nextSeq" FROM "Match" WHERE "id" = ${matchId} FOR UPDATE`;

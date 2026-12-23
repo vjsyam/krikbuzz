@@ -26,8 +26,8 @@ export interface WicketPushJobData {
 export const commentaryQueue = new Queue<CommentaryJobData>("krikbuzz-commentary", {
   connection,
   defaultJobOptions: {
-    attempts: 2,
-    backoff: { type: "exponential", delay: 1000 },
+    attempts: 4,
+    backoff: { type: "exponential", delay: 2000 },
     removeOnComplete: 500,
     removeOnFail: 200,
   },
@@ -36,8 +36,8 @@ export const commentaryQueue = new Queue<CommentaryJobData>("krikbuzz-commentary
 export const summaryQueue = new Queue<SummaryJobData>("krikbuzz-summary", {
   connection,
   defaultJobOptions: {
-    attempts: 2,
-    backoff: { type: "exponential", delay: 1500 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 2000 },
     removeOnComplete: 100,
     removeOnFail: 100,
   },
