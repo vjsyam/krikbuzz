@@ -29,7 +29,7 @@ const EnvSchema = z.object({
     .default("true")
     .transform((v) => v !== "false"),
   DEMO_BALL_INTERVAL_MS: z.coerce.number().int().min(500).max(2500).default(2000),
-  COMMENTARY_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(3),
+  COMMENTARY_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
   AI_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
   EMBEDDED_WORKER: z
     .string()

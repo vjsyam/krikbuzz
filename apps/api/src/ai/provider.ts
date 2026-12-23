@@ -47,11 +47,15 @@ export interface AiProvider {
   generateInningsSummary(verifiedFactsJson: string): Promise<AiSummaryResult | null>;
 }
 
-const circuit = new CircuitBreaker(4, 30000);
-async function aiFetch(url: string, options: RequestInit) {
-  return circuit.execute(async () => {
+async function aiFetch(
+  url: string,
+  options: RequestInit,
+  breaker: CircuitBreaker,
+  providerKey: string,
+) {
+  return breaker.execute(async () => {
     const limit = await checkRollingRateLimit({
-      key: "ai:" + env.AI_PROVIDER + ":rpm",
+      key: "ai:" + providerKey + ":rpm",
       windowMs: 60000,
       limit: env.AI_REQUESTS_PER_MINUTE,
     });
@@ -109,6 +113,7 @@ function parseSummaryHighlights(raw: string): [string, string, string] | null {
 class GeminiProvider implements AiProvider {
   public readonly name = "gemini";
   public readonly configured = true;
+  private readonly breaker = new CircuitBreaker(6, 15000);
 
   constructor(
     private readonly apiKey: string,
@@ -120,23 +125,28 @@ class GeminiProvider implements AiProvider {
       this.model,
     )}:generateContent`;
 
-    const response = await aiFetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
-      redirect: "error",
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 1024,
-          ...([SUMMARY_SYSTEM, MODERATION_SYSTEM].includes(systemPrompt)
-            ? { responseMimeType: "application/json" }
-            : {}),
-        },
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
+    const response = await aiFetch(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
+        redirect: "error",
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 1024,
+            ...([SUMMARY_SYSTEM, MODERATION_SYSTEM].includes(systemPrompt)
+              ? { responseMimeType: "application/json" }
+              : {}),
+          },
+        }),
+        signal: AbortSignal.timeout(10000),
+      },
+      this.breaker,
+      this.name,
+    );
 
     if (!response.ok) {
       throw new Error(`Gemini API returned ${response.status}`);
@@ -186,6 +196,7 @@ class GeminiProvider implements AiProvider {
 class GroqProvider implements AiProvider {
   public readonly name = "groq";
   public readonly configured = true;
+  private readonly breaker = new CircuitBreaker(6, 15000);
 
   constructor(
     private readonly apiKey: string,
@@ -193,23 +204,28 @@ class GroqProvider implements AiProvider {
   ) {}
 
   private async callGroq(systemPrompt: string, userPrompt: string): Promise<string> {
-    const response = await aiFetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
+    const response = await aiFetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          temperature: 0.2,
+          max_tokens: 300,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(10000),
       },
-      body: JSON.stringify({
-        model: this.model,
-        temperature: 0.2,
-        max_tokens: 300,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
+      this.breaker,
+      this.name,
+    );
 
     if (!response.ok) {
       throw new Error(`Groq API returned ${response.status}`);
@@ -282,15 +298,71 @@ class UnconfiguredAiProvider implements AiProvider {
   }
 }
 
+/**
+ * Round-robin load balancer across multiple configured AI providers (Gemini + Groq)
+ * with independent per-provider circuit breakers and automatic failover.
+ */
+export class DualAiProvider implements AiProvider {
+  public readonly configured = true;
+  public readonly name: string;
+  private nextIndex = 0;
+
+  constructor(private readonly providers: AiProvider[]) {
+    if (providers.length === 0) {
+      throw new Error("DualAiProvider requires at least one provider");
+    }
+    this.name = providers.map((p) => p.name).join("+");
+  }
+
+  private async withFailover<T>(fn: (provider: AiProvider) => Promise<T>): Promise<T> {
+    const start = this.nextIndex % this.providers.length;
+    this.nextIndex = (start + 1) % this.providers.length;
+    let lastError: unknown;
+    for (let i = 0; i < this.providers.length; i += 1) {
+      const provider = this.providers[(start + i) % this.providers.length]!;
+      try {
+        return await fn(provider);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("All AI providers failed");
+  }
+
+  generateCommentary(ball: BallFactInput): Promise<string | null> {
+    return this.withFailover((p) => p.generateCommentary(ball));
+  }
+
+  moderateChat(text: string): Promise<ModerationResult> {
+    return this.withFailover((p) => p.moderateChat(text));
+  }
+
+  answerMatchQuestion(question: string, verifiedFactsJson: string): Promise<AiAnswerResult> {
+    return this.withFailover((p) => p.answerMatchQuestion(question, verifiedFactsJson));
+  }
+
+  generateInningsSummary(verifiedFactsJson: string): Promise<AiSummaryResult | null> {
+    return this.withFailover((p) => p.generateInningsSummary(verifiedFactsJson));
+  }
+}
+
 let cachedProvider: AiProvider | null = null;
 
 export function getAiProvider(): AiProvider {
   if (cachedProvider) return cachedProvider;
 
-  if (env.AI_PROVIDER === "gemini" && env.GEMINI_API_KEY) {
-    cachedProvider = new GeminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL);
-  } else if (env.AI_PROVIDER === "groq" && env.GROQ_API_KEY) {
-    cachedProvider = new GroqProvider(env.GROQ_API_KEY, env.GROQ_MODEL);
+  const available: AiProvider[] = [];
+  if (env.GEMINI_API_KEY) {
+    available.push(new GeminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL));
+  }
+  if (env.GROQ_API_KEY) {
+    available.push(new GroqProvider(env.GROQ_API_KEY, env.GROQ_MODEL));
+  }
+
+  if (available.length >= 2) {
+    cachedProvider = new DualAiProvider(available);
+  } else if (available.length === 1) {
+    cachedProvider = available[0]!;
   } else {
     cachedProvider = new UnconfiguredAiProvider();
   }
