@@ -1,0 +1,194 @@
+openapi: 3.1.0
+info:
+  title: Krikbuzz Live API
+  version: 1.0.0
+  description: Real-time cricket match centre REST API with JWT Bearer + HttpOnly cookie session support.
+servers:
+  - url: http://localhost:8080
+    description: Nginx load balancer (api-a & api-b)
+  - url: http://localhost:4000
+    description: Direct API instance
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: kb_session
+  schemas:
+    User:
+      type: object
+      required: [id, email, name, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+        role: { type: string, enum: [FAN, ADMIN] }
+        createdAt: { type: string, format: date-time }
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token: { type: string }
+        user: { $ref: "#/components/schemas/User" }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        code: { type: string }
+paths:
+  /api/health:
+    get:
+      summary: Liveness check (exact contract)
+      responses:
+        "200":
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+  /api/ready:
+    get:
+      summary: Readiness check (PostgreSQL + Redis)
+      responses:
+        "200": { description: Ready }
+        "503": { description: Dependency degraded }
+  /api/auth/signup:
+    post:
+      summary: Register a new FAN account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                name: { type: string, minLength: 2 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "400": { description: Invalid input }
+        "409": { description: Email already exists }
+        "429": { description: Rate limited }
+  /api/auth/login:
+    post:
+      summary: Authenticate with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401": { description: Invalid credentials }
+        "429": { description: Rate limited }
+  /api/auth/logout:
+    post:
+      summary: Clear browser HttpOnly session cookie
+      responses:
+        "200": { description: Logged out }
+  /api/auth/me:
+    get:
+      summary: Get current authenticated user
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200": { description: Current user }
+        "401": { description: Unauthenticated }
+  /api/matches:
+    get:
+      summary: List matches (public)
+      responses:
+        "200": { description: Match list }
+  /api/matches/{id}/balls:
+    get:
+      summary: Replay deliveries with seq > since (public)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: since
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200": { description: Ordered ball list }
+        "404": { description: Match not found }
+  /api/matches/{id}/predictions:
+    post:
+      summary: Submit one over prediction per fan per over
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [innings, over, bucket]
+              properties:
+                innings: { type: integer, enum: [1, 2] }
+                over: { type: integer, minimum: 1 }
+                bucket: { type: string, enum: ["0-5", "6-10", "11+"] }
+      responses:
+        "201": { description: Prediction accepted }
+        "401": { description: Unauthenticated }
+        "409": { description: Over locked or duplicate prediction }
+  /api/matches/{id}/leaderboard:
+    get:
+      summary: Match leaderboard (public)
+      responses:
+        "200": { description: Ranked leaderboard entries }
+  /api/matches/{id}/chat:
+    post:
+      summary: Post moderated live chat message (5 msgs / rolling 10s)
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "201": { description: Message published }
+        "401": { description: Unauthenticated }
+        "422": { description: Blocked by moderation }
+        "429": { description: Rate limit exceeded }
+  /api/matches/{id}/ask:
+    post:
+      summary: Grounded AI match Q&A
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200": { description: Grounded answer or explicit refusal }
+  /api/matches/{id}/simulate:
+    post:
+      summary: Admin-only simulator control
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200": { description: Simulator updated }
+        "401": { description: Unauthenticated }
+        "403": { description: Admin role required }

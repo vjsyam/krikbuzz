@@ -36,21 +36,13 @@ interface MatchStoreState {
   setLastError: (error: string | null) => void;
 }
 
-const SESSION_KEY = "krikbuzz:session:v1";
-
-function loadInitialSession(): { token: string | null; user: PublicUserDTO | null } {
-  if (typeof window === "undefined") return { token: null, user: null };
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
-    if (!raw) return { token: null, user: null };
-    return JSON.parse(raw) as { token: string | null; user: PublicUserDTO | null };
-  } catch {
-    return { token: null, user: null };
-  }
-}
-
+/**
+ * Session token is NOT persisted in localStorage (XSS-safe).
+ * Browser sessions are restored via the HttpOnly SameSite cookie against GET /api/auth/me.
+ */
 export const useMatchStore = create<MatchStoreState>((set) => ({
-  ...loadInitialSession(),
+  token: null,
+  user: null,
   match: null,
   balls: [],
   lastSeq: 0,
@@ -62,13 +54,6 @@ export const useMatchStore = create<MatchStoreState>((set) => ({
   lastError: null,
 
   setSession: (token, user) => {
-    if (typeof window !== "undefined") {
-      if (token && user) {
-        window.localStorage.setItem(SESSION_KEY, JSON.stringify({ token, user }));
-      } else {
-        window.localStorage.removeItem(SESSION_KEY);
-      }
-    }
     set({ token, user });
   },
 
