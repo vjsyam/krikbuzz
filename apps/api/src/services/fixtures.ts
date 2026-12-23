@@ -1,42 +1,47 @@
-import { Prisma } from "@prisma/client";
+
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
 
+/**
+ * Permanent always-live simulated demo match.
+ * Uses the verified India vs Australia 1st T20I playing XIs (Oct 29, 2025, Canberra).
+ * Scores and deliveries are clearly labeled as SIMULATED.
+ */
 export const fixtures = [
   {
     id: "demo",
     slug: "demo",
-    title: "Harbour Hawks vs Valley Comets",
-    teamA: "Harbour Hawks",
-    teamB: "Valley Comets",
-    venue: "Wankhede Stadium, Mumbai",
+    title: "India vs Australia — 1st T20I",
+    teamA: "India",
+    teamB: "Australia",
+    venue: "Manuka Oval, Canberra",
     oversLimit: 20,
     squads: [
       [
-        "Aarav Mehta",
-        "Rohan Nair",
-        "Kabir Deshmukh",
-        "Dev Kulkarni",
-        "Sid Rao",
-        "Nikhil Joshi",
-        "Vik Menon",
-        "Pranav Iyer",
-        "Harsh Verma",
-        "Arjun Bansal",
-        "Karan Gill",
+        "Abhishek Sharma",
+        "Shubman Gill",
+        "Tilak Varma",
+        "Suryakumar Yadav",
+        "Sanju Samson",
+        "Shivam Dube",
+        "Axar Patel",
+        "Harshit Rana",
+        "Kuldeep Yadav",
+        "Varun Chakaravarthy",
+        "Jasprit Bumrah",
       ],
       [
-        "Liam Brooks",
-        "Mason Carter",
-        "Noah Hayes",
-        "Ethan Parker",
-        "Oliver Reed",
-        "Lucas Shaw",
-        "Jack Turner",
-        "Ben Foster",
-        "Sam Dawson",
-        "Max Bennett",
-        "Leo Mitchell",
+        "Travis Head",
+        "Mitchell Marsh",
+        "Josh Inglis",
+        "Tim David",
+        "Mitchell Owen",
+        "Marcus Stoinis",
+        "Josh Philippe",
+        "Xavier Bartlett",
+        "Nathan Ellis",
+        "Matthew Kuhnemann",
+        "Josh Hazlewood",
       ],
     ],
   },
@@ -47,8 +52,8 @@ export async function ensureFixtures() {
     await tx.match.createMany({ data: fixtures, skipDuplicates: true });
     for (const fixture of fixtures) {
       const { id } = fixture;
-      await tx.match.updateMany({
-        where: { id, squads: { equals: Prisma.DbNull } },
+      await tx.match.update({
+        where: { id },
         data: { squads: fixture.squads },
       });
       const intervalMs = env.DEMO_BALL_INTERVAL_MS;
