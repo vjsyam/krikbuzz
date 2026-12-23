@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { CreateChatSchema, type ChatMessageDTO } from "@krikbuzz/shared";
-import { moderateChatMessage } from "../ai/moderation.js";
+import { containsHtml, moderateChatMessage, normalizeChatText } from "../ai/moderation.js";
 import { prisma } from "../lib/prisma.js";
 import { checkRollingRateLimit } from "../lib/rateLimit.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -14,6 +14,17 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
   try {
     const matchId = String(req.params.id);
     const input = CreateChatSchema.parse(req.body);
+    const normalizedText = normalizeChatText(input.text);
+
+    if (normalizedText.length === 0) {
+      throw new HttpError(400, "Message cannot be empty", "EMPTY_MESSAGE");
+    }
+    if (normalizedText.length > 300) {
+      throw new HttpError(400, "Message cannot exceed 300 characters", "MESSAGE_TOO_LONG");
+    }
+    if (containsHtml(input.text) || containsHtml(normalizedText)) {
+      throw new HttpError(400, "HTML tags are not allowed in chat messages", "HTML_NOT_ALLOWED");
+    }
 
     const matchExists = await prisma.match.findUnique({
       where: { id: matchId },
@@ -23,7 +34,8 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
       throw new HttpError(404, "Match not found", "MATCH_NOT_FOUND");
     }
 
-    // M5: Rolling 10-second window of max 5 messages per user via Redis Sorted Set
+    // Rolling 10s window / 5 attempts per authenticated user (Redis Lua atomic)
+    // Runs BEFORE moderation so blocked/moderated attempts count toward the limit.
     const rate = await checkRollingRateLimit({
       key: `ratelimit:chat:${matchId}:${req.user!.id}`,
       limit: 5,
@@ -31,7 +43,7 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
     });
 
     if (!rate.allowed) {
-      res.setHeader("Retry-After", String(Math.ceil(rate.retryAfterMs / 1000)));
+      res.setHeader("Retry-After", String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
       throw new HttpError(
         429,
         "Rate limit exceeded: maximum 5 messages per 10 seconds",
@@ -40,14 +52,21 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
       );
     }
 
-    // M5: AI + baseline moderation blocks abusive messages with HTTP 422
-    const moderation = await moderateChatMessage(input.text);
+    // Layered moderation (fail closed with 503 if configured AI provider is unavailable)
+    const moderation = await moderateChatMessage(normalizedText);
+    if (moderation.unavailable) {
+      throw new HttpError(
+        503,
+        moderation.reason ?? "Moderation service temporarily unavailable",
+        "MODERATION_UNAVAILABLE"
+      );
+    }
     if (!moderation.allowed) {
       throw new HttpError(
         422,
         moderation.reason ?? "Message blocked by moderation",
         "MODERATION_BLOCKED",
-        { provider: moderation.provider }
+        { category: moderation.category, provider: moderation.provider }
       );
     }
 
@@ -57,7 +76,7 @@ chatRouter.post("/matches/:id/chat", requireAuth, async (req, res, next) => {
           matchId,
           userId: req.user!.id,
           userName: req.user!.name,
-          text: input.text,
+          text: normalizedText,
           moderationStatus: "ALLOWED",
         },
       });
