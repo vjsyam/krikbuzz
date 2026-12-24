@@ -147,11 +147,14 @@ Details: [docs/PREDICTIONS.md](./docs/PREDICTIONS.md).
 - **Total:** **51 / 51 passed**
 - Production builds verified: `shared`, `api`, and `web` (**9 / 9 routes**, 0 type errors).
 
-### Live 50-Client Native WebSocket Replay Test (`wss://krikbuzz-rt24.onrender.com/ws`)
-- **Clients:** `50 / 50` connected & completed replay
-- **Deliveries:** `1,000 / 1,000` (`seq 5801–5820`, 20 per client)
-- **Missing:** `0` | **Duplicates:** `0` | **Out-of-order:** `0` | **Errors:** `0`
-- **Replay completion (from India to Render):** `min 1463ms` · `p50 2710ms` · `p95 3204ms` · `max 3337ms`
+### Live 50-Client Native WebSocket Tests (`wss://krikbuzz-rt24.onrender.com/ws`)
+- **Live Streaming + 10-Client Disconnect/Reconnect Test (Dec 24, `cycle 54`, `seq 12257–12262`):**
+  - `50 / 50` clients connected & stayed in sync (`268` live ball events received while ticking)
+  - All `10 / 10` disconnected clients replayed all `3` missed balls in exact order before live events (`avgRecoveryMs: 1736ms`)
+  - **Missing:** `0` | **Duplicates:** `0` | **Out-of-order:** `0` | **Errors:** `0` | **`pass: true`**
+- **Ordered Replay Burst Test (`seq 5801–5820`, 20 balls × 50 clients):**
+  - `1,000 / 1,000` delivered | **Missing:** `0` | **Duplicates:** `0` | **Out-of-order:** `0` | **Errors:** `0`
+  - **Replay completion (India → Render):** `min 1463ms` · `p50 2710ms` · `p95 3204ms` · `max 3337ms`
 
 ### Live Production Smoke Test (`https://krikbuzz-rt24.onrender.com`)
 - `GET /api/health` → `200 {"status":"ok"}`
